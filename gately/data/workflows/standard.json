@@ -1,0 +1,71 @@
+{
+  "name": "standard",
+  "description": "A planned change: requirement and design, one approval of both, then implement, an independent review, checks run by gately, an optional lesson and a summary.",
+  "steps": [
+    {
+      "id": "requirement",
+      "type": "agent",
+      "role": "requirement-owner",
+      "template": "requirement",
+      "title": "Pin down the requirement"
+    },
+    {
+      "id": "design",
+      "type": "agent",
+      "role": "architect",
+      "template": "design",
+      "title": "Design and plan",
+      "plan": true
+    },
+    {
+      "id": "approve",
+      "type": "gate",
+      "title": "Approve the requirement and the plan",
+      "show": [
+        "requirement",
+        "design",
+        "plan"
+      ],
+      "sendback_to": "design"
+    },
+    {
+      "id": "implement",
+      "type": "agent",
+      "role": "developer",
+      "template": "change",
+      "title": "Implement the approved plan",
+      "implements": true
+    },
+    {
+      "id": "review",
+      "type": "agent",
+      "role": "reviewer",
+      "template": "review",
+      "title": "Review the change without editing it",
+      "review": true,
+      "on_fail": "implement"
+    },
+    {
+      "id": "test",
+      "type": "script",
+      "title": "gately runs the approved checks",
+      "run": "plan-checks",
+      "on_fail": "implement"
+    },
+    {
+      "id": "knowledge",
+      "type": "agent",
+      "role": "knowledge-keeper",
+      "template": "knowledge",
+      "title": "Record a reusable lesson, or skip",
+      "optional": true
+    },
+    {
+      "id": "summary",
+      "type": "agent",
+      "role": "summarizer",
+      "template": "summary",
+      "title": "Write the delivery summary"
+    }
+  ]
+}

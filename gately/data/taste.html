@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Your taste</title>
+<style>
+/*FONTS*/
+:root{--bg:#F1F1EE;--ink:#1B1D21;--muted:#6E7079;--soft:#4A4D55;--card:#fff;--line:#E4E4E0;--hair:#ECECE8;--green:#2F8F5B;--amber:#E9B949;--focus:#7FA6F0}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 'gately-ui',-apple-system,'Helvetica Neue',sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:720px;margin:0 auto;padding:28px 20px 72px}
+.brand{font-weight:600;font-size:15px}
+h1{font-size:30px;line-height:1.2;font-weight:600;letter-spacing:-.02em;margin:18px 0 8px}
+.lead{font-size:17px;color:var(--soft);margin:0 0 26px;max-width:52ch}
+h2{font-size:17px;font-weight:600;margin:30px 0 4px}
+.sub{font-size:14px;color:var(--muted);margin:0 0 12px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:16px}
+.row{display:flex;align-items:center;gap:12px;padding:12px 16px;border-top:1px solid var(--hair)}
+.row:first-child{border-top:0}
+.row .t{flex:1;min-width:0;overflow-wrap:anywhere}
+.row .t small{display:block;font-size:13px;color:var(--muted)}
+.x{background:none;border:0;color:var(--muted);font:inherit;font-size:14px;text-decoration:underline;cursor:pointer;padding:8px 4px;flex:none}
+.empty{padding:14px 16px;color:var(--muted);font-size:14px}
+.add{display:flex;gap:8px;padding:12px 16px;border-top:1px solid var(--hair)}
+.add input{flex:1;min-width:0;font:inherit;font-size:15px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;color:var(--ink)}
+button.go{min-height:44px;padding:0 18px;border:0;border-radius:12px;background:var(--ink);color:#fff;font:inherit;font-size:15px;font-weight:600;cursor:pointer;white-space:nowrap;flex:none}
+button.quiet{min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--ink);font:inherit;font-size:14px;font-weight:500;cursor:pointer;white-space:nowrap}
+.preset{padding:16px 18px}
+.preset b{font-size:17px}
+.preset p{margin:4px 0 12px;color:var(--soft)}
+.warn{margin-top:12px;padding:12px 14px;border-radius:12px;background:#FFF6DC;color:#5C4400;font-size:14px}
+.warn[hidden]{display:none}
+.warn .acts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
+.seg{display:inline-flex;gap:4px;flex:none}
+.seg button{min-height:36px;padding:0 12px;border:1px solid var(--line);border-radius:9px;background:#fff;font:inherit;font-size:13px;font-weight:500;color:#33363D;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:#fff}
+.seg button.lv-off[aria-pressed="true"]{background:#EFEFEB;border-color:#D9D9D3;color:var(--ink)}
+.prop{display:flex;gap:6px;flex:none}
+button:focus-visible,input:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.lost{margin:12px 0 0;padding:12px 16px;border-radius:12px;background:#FDECEA;color:#8A1F17;font-size:15px}
+.lost[hidden],.err[hidden]{display:none}
+.err{margin:10px 0 0;color:#B3261E;font-size:14px}
+@media (max-width:560px){h1{font-size:25px}.row.rule{flex-wrap:wrap}.row.rule .seg{width:100%}.row.rule .seg button{flex:1}}
+</style>
+</head>
+<body>
+<main>
+  <span class="brand">gately</span>
+  <div class="lost" id="lost" role="alert" hidden>This page lost its link to gately. Ask your AI to open your taste again.</div>
+  <h1>Your taste</h1>
+  <p class="lead">What your designs should avoid, what you like, and how strict gately's design check is. It guides every design. Each project still gets a look of its own.</p>
+  <p class="err" id="err" role="alert" hidden></p>
+
+  <h2>Where you started</h2>
+  <div class="box preset" id="preset"></div>
+
+  <h2>Reads as AI-made to me</h2>
+  <p class="sub">Things your AI should avoid because they look machine-made to you.</p>
+  <div class="box" id="verdicts"></div>
+
+  <h2>What I like</h2>
+  <p class="sub">Principles, not a fixed look: "one strong accent colour", not a colour code.</p>
+  <div class="box" data-kind="like" id="likes"></div>
+
+  <h2>What I never want</h2>
+  <div class="box" data-kind="dislike" id="dislikes"></div>
+
+  <h2>Sites and apps I admire</h2>
+  <p class="sub">Say what you like about each one.</p>
+  <div class="box" data-kind="inspiration" id="inspirations"></div>
+
+  <div id="proposed-wrap" hidden>
+    <h2>Waiting for your yes</h2>
+    <p class="sub">Your AI noticed these. Nothing is added until you keep it.</p>
+    <div class="box" id="proposed"></div>
+  </div>
+
+  <h2>How strict the design check is</h2>
+  <p class="sub">Fail stops the work until it is fixed. Warn only tells you. Off ignores it.</p>
+  <div class="box" id="rules"></div>
+</main>
+<script>
+(function(){
+var T=null,pending=null;
+function $(s){return document.querySelector(s)}
+function esc(t){return String(t==null?'':t).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function lost(){$('#lost').hidden=false}
+function load(){return fetch('taste/state').then(function(r){if(!r.ok)throw r;return r.json()}).then(function(j){T=j;$('#lost').hidden=true;paint()},function(){lost()})}
+function send(body){$('#err').hidden=true;return fetch('taste',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(function(r){return r.json().then(function(j){if(!r.ok){$('#err').textContent=j.error||'That did not work.';$('#err').hidden=false;return}T=j;paint()})},function(){lost()})}
+function strip(t){return String(t).replace(/\s*\(\d{4}-\d\d-\d\d[^)]*\)\s*$/,'')}
+function list(items,remove,label){if(!items.length)return '<div class="empty">Nothing yet.</div>';return items.map(function(text,i){return '<div class="row"><span class="t">'+esc(text)+'</span><button class="x" type="button" data-remove="'+remove+'" data-i="'+i+'" aria-label="Remove '+esc(label)+'">Remove</button></div>'}).join('')}
+function adder(id,placeholder){return '<div class="add"><input type="text" id="'+id+'" maxlength="300" placeholder="'+esc(placeholder)+'" aria-label="'+esc(placeholder)+'"><button class="go" type="button" data-adder="'+id+'">Add</button></div>'}
+function paint(){if(!T)return;var s=T.settings,p=T.presets[s.preset]||{name:s.preset,about:''};
+ var others=Object.keys(T.presets).filter(function(k){return k!==s.preset});
+ $('#preset').innerHTML='<b>'+esc(p.name)+'</b>'+(s.edited?' <span class="sub" style="font-size:13px">, with your changes</span>':'')+'<p>'+esc(p.about)+'</p>'+
+  others.map(function(k){return '<button class="quiet" type="button" data-switch="'+k+'">Start again from '+esc(T.presets[k].name)+'</button>'}).join(' ')+
+  '<div class="warn" id="switch-warn" hidden><span id="switch-text"></span><div class="acts"><button class="go" type="button" id="switch-yes">Replace them</button><button class="quiet" type="button" id="switch-no">Keep mine</button></div></div>';
+ $('#verdicts').innerHTML=list(s.verdicts,'verdict','verdict')+adder('add-verdict','Something that looks machine-made to you');
+ [['likes','Likes','like','A principle you like'],['dislikes','Dislikes','dislike','Something you never want'],['inspirations','Inspirations','inspiration','A site or app, and what you like there']].forEach(function(x){
+  $('#'+x[0]).innerHTML=list(T.taste[x[1]].map(function(e){return strip(e.text)}),x[2],x[2])+adder('add-'+x[2],x[3])});
+ var prop=T.taste.Proposed||[];$('#proposed-wrap').hidden=!prop.length;
+ $('#proposed').innerHTML=prop.map(function(e,i){return '<div class="row"><span class="t">'+esc(strip(e.text))+'<small>'+esc(e.kind==='dislike'?'Something you never want':e.kind==='inspiration'?'A site you admire':'Something you like')+'</small></span><span class="prop"><button class="go" type="button" data-confirm="'+i+'">Keep</button><button class="quiet" type="button" data-drop="'+i+'">Drop</button></span></div>'}).join('');
+ $('#rules').innerHTML=Object.keys(s.rules).map(function(rule){var lv=s.rules[rule];return '<div class="row rule"><span class="t">'+esc(rule.charAt(0).toUpperCase()+rule.slice(1))+'<small>'+esc((T.rules_help||{})[rule]||'')+'</small></span><span class="seg" role="group" aria-label="'+esc(rule)+'">'+
+  ['fail','warn','off'].map(function(l){return '<button type="button" class="lv-'+l+'" data-rule="'+esc(rule)+'" data-level="'+l+'" aria-pressed="'+(lv===l)+'">'+({fail:'Fail',warn:'Warn',off:'Off'}[l])+'</button>'}).join('')+'</span></div>'}).join('');
+ wire()}
+function wire(){
+ document.querySelectorAll('[data-switch]').forEach(function(b){b.onclick=function(){pending=b.dataset.switch;$('#switch-text').textContent='This replaces your rules and the "reads as AI-made" list with '+T.presets[pending].name+'. Your likes, dislikes and sites stay.';$('#switch-warn').hidden=false}});
+ var yes=$('#switch-yes'),no=$('#switch-no');if(yes)yes.onclick=function(){send({preset:pending})};if(no)no.onclick=function(){$('#switch-warn').hidden=true};
+ document.querySelectorAll('[data-remove]').forEach(function(b){b.onclick=function(){var i=+b.dataset.i;send(b.dataset.remove==='verdict'?{verdict_remove:i}:{remove:b.dataset.remove,index:i})}});
+ document.querySelectorAll('[data-adder]').forEach(function(b){var input=document.getElementById(b.dataset.adder);function go(){var v=input.value.trim();if(!v)return;var kind=b.dataset.adder.replace('add-','');send(kind==='verdict'?{verdict_add:v}:{add:kind,text:v})}b.onclick=go;input.onkeydown=function(e){if(e.key==='Enter')go()}});
+ document.querySelectorAll('[data-confirm]').forEach(function(b){b.onclick=function(){send({confirm:[+b.dataset.confirm]})}});
+ document.querySelectorAll('[data-drop]').forEach(function(b){b.onclick=function(){send({drop:[+b.dataset.drop]})}});
+ document.querySelectorAll('[data-rule]').forEach(function(b){b.onclick=function(){send({rule:b.dataset.rule,level:b.dataset.level})}})}
+load();setInterval(function(){if(document.visibilityState==='visible')load()},300000);
+})();
+</script>
+</body>
+</html>

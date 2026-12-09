@@ -1,0 +1,5 @@
+interface:
+  display_name: gately
+  short_description: Plan, approve, implement, review and check work, offline
+policy:
+  allow_implicit_invocation: false

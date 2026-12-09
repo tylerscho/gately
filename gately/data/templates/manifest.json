@@ -1,0 +1,189 @@
+{
+  "requirement": {
+    "file": "requirement.md",
+    "sections": [
+      "Goal",
+      "Scope",
+      "Out of scope",
+      "Acceptance criteria",
+      "States and transitions",
+      "Open questions"
+    ],
+    "min_words": 50,
+    "criteria": true,
+    "findings": false,
+    "states_section": "States and transitions",
+    "states_min": 4
+  },
+  "design": {
+    "file": "design.md",
+    "sections": [
+      "Approach",
+      "Files to change",
+      "Risks",
+      "Rollback",
+      "How it will be checked"
+    ],
+    "min_words": 60,
+    "criteria": false,
+    "findings": false
+  },
+  "change": {
+    "file": "change.md",
+    "sections": [
+      "What changed",
+      "How I checked it",
+      "Left out or unsure"
+    ],
+    "min_words": 30,
+    "criteria": false,
+    "findings": false
+  },
+  "review": {
+    "file": "review.md",
+    "sections": [
+      "Scope reviewed",
+      "States checked",
+      "Tests read",
+      "Findings",
+      "Verdict"
+    ],
+    "min_words": 25,
+    "criteria": false,
+    "findings": true,
+    "checked_section": "States checked"
+  },
+  "knowledge": {
+    "file": "knowledge.md",
+    "sections": [
+      "Lesson",
+      "Why it will recur",
+      "Evidence"
+    ],
+    "min_words": 25,
+    "criteria": false,
+    "findings": false
+  },
+  "summary": {
+    "file": "summary.md",
+    "sections": [
+      "Delivered",
+      "Checks",
+      "Limitations",
+      "Follow-ups"
+    ],
+    "min_words": 40,
+    "criteria": false,
+    "findings": false
+  },
+  "solo": {
+    "file": "solo.md",
+    "sections": [
+      "Goal",
+      "Acceptance criteria",
+      "States and transitions",
+      "Plan",
+      "What changed",
+      "How I checked it"
+    ],
+    "min_words": 50,
+    "criteria": true,
+    "findings": false,
+    "states_section": "States and transitions",
+    "states_min": 3
+  },
+  "reproduce": {
+    "file": "reproduce.md",
+    "sections": [
+      "Bug",
+      "Acceptance criteria",
+      "How to reproduce",
+      "Regression check",
+      "Suspected cause"
+    ],
+    "min_words": 40,
+    "criteria": true,
+    "findings": false
+  },
+  "ui-design": {
+    "file": "ui-design.md",
+    "sections": [
+      "Options considered",
+      "References",
+      "Chosen direction",
+      "Design choices",
+      "Screens and states",
+      "Files to change",
+      "Risks",
+      "Rollback",
+      "How it will be checked",
+      "Before"
+    ],
+    "min_words": 90,
+    "criteria": false,
+    "findings": false,
+    "screenshots_section": "Before",
+    "screenshots_min": 0,
+    "requires_files": [
+      "mockup.html"
+    ],
+    "choices_section": "Design choices"
+  },
+  "ui-review": {
+    "file": "ui-review.md",
+    "sections": [
+      "Scope reviewed",
+      "Screenshots",
+      "Design checklist",
+      "States checked",
+      "Tests read",
+      "Findings",
+      "Verdict"
+    ],
+    "min_words": 50,
+    "criteria": false,
+    "findings": true,
+    "screenshots_section": "Screenshots",
+    "screenshots_min": 2,
+    "checked_section": "States checked"
+  },
+  "ui-summary": {
+    "file": "ui-summary.md",
+    "sections": [
+      "Delivered",
+      "Checks",
+      "Limitations",
+      "Follow-ups",
+      "Taste learned"
+    ],
+    "min_words": 40,
+    "criteria": false,
+    "findings": false,
+    "taste_section": "Taste learned"
+  },
+  "direction": {
+    "file": "direction.md",
+    "sections": [
+      "Project and audience",
+      "References",
+      "Direction A",
+      "Direction B",
+      "Direction C",
+      "How they differ",
+      "Recommendation"
+    ],
+    "min_words": 150,
+    "criteria": false,
+    "findings": false,
+    "requires_files": [
+      "directions/a.html",
+      "directions/b.html",
+      "directions/c.html"
+    ],
+    "directions": [
+      "a",
+      "b",
+      "c"
+    ]
+  }
+}

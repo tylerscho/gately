@@ -1,0 +1,113 @@
+{
+  "name": "ui",
+  "description": "Anything people see. A new project first gets its own look: three researched directions from award-winning sites for you to pick from. Then a design held to the quality bar, your review item by item, the build, a review with real screenshots, gately's checks and design check, and before and after.",
+  "steps": [
+    {
+      "id": "requirement",
+      "type": "agent",
+      "role": "requirement-owner",
+      "template": "requirement",
+      "title": "Pin down the requirement",
+      "guides": [
+        "design"
+      ]
+    },
+    {
+      "id": "direction",
+      "type": "agent",
+      "role": "art-director",
+      "template": "direction",
+      "title": "Research and propose three looks",
+      "guides": [
+        "design"
+      ],
+      "skip_when": "identity"
+    },
+    {
+      "id": "pick-look",
+      "type": "gate",
+      "title": "Pick this project's look",
+      "show": [
+        "direction"
+      ],
+      "sendback_to": "direction",
+      "picks": "direction"
+    },
+    {
+      "id": "design",
+      "type": "agent",
+      "role": "architect",
+      "template": "ui-design",
+      "title": "Design and plan in the chosen look",
+      "plan": true,
+      "guides": [
+        "design"
+      ],
+      "require_checks": [
+        "design-lint"
+      ]
+    },
+    {
+      "id": "approve",
+      "type": "gate",
+      "title": "Approve the design and plan",
+      "show": [
+        "requirement",
+        "design",
+        "plan"
+      ],
+      "sendback_to": "design"
+    },
+    {
+      "id": "implement",
+      "type": "agent",
+      "role": "developer",
+      "template": "change",
+      "title": "Build the approved design",
+      "implements": true,
+      "guides": [
+        "design"
+      ]
+    },
+    {
+      "id": "review",
+      "type": "agent",
+      "role": "reviewer",
+      "template": "ui-review",
+      "title": "Review the result on screenshots without editing",
+      "review": true,
+      "on_fail": "implement",
+      "guides": [
+        "design"
+      ]
+    },
+    {
+      "id": "test",
+      "type": "script",
+      "title": "gately runs the approved checks and its design check",
+      "run": "plan-checks",
+      "on_fail": "implement"
+    },
+    {
+      "id": "look",
+      "type": "gate",
+      "title": "Look at before and after",
+      "show": [
+        "design",
+        "review",
+        "checks"
+      ],
+      "sendback_to": "implement"
+    },
+    {
+      "id": "summary",
+      "type": "agent",
+      "role": "summarizer",
+      "template": "ui-summary",
+      "title": "Write the delivery summary",
+      "guides": [
+        "design"
+      ]
+    }
+  ]
+}

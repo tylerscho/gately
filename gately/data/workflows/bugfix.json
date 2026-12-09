@@ -1,0 +1,63 @@
+{
+  "name": "bugfix",
+  "description": "A bug fix that starts with a check that fails on the bug: gately runs it and must see it fail before the fix, then pass after.",
+  "steps": [
+    {
+      "id": "reproduce",
+      "type": "agent",
+      "role": "bug-reproducer",
+      "template": "reproduce",
+      "title": "Reproduce the bug with a failing check",
+      "plan": true
+    },
+    {
+      "id": "approve",
+      "type": "gate",
+      "title": "Approve the bug report and the plan",
+      "show": [
+        "reproduce",
+        "plan"
+      ],
+      "sendback_to": "reproduce"
+    },
+    {
+      "id": "confirm-bug",
+      "type": "script",
+      "title": "gately runs the regression check and expects it to fail",
+      "run": "plan-checks",
+      "expect": "regression-fails",
+      "on_fail": "reproduce"
+    },
+    {
+      "id": "fix",
+      "type": "agent",
+      "role": "developer",
+      "template": "change",
+      "title": "Fix the bug",
+      "implements": true
+    },
+    {
+      "id": "review",
+      "type": "agent",
+      "role": "reviewer",
+      "template": "review",
+      "title": "Review the fix without editing it",
+      "review": true,
+      "on_fail": "fix"
+    },
+    {
+      "id": "test",
+      "type": "script",
+      "title": "gately runs the approved checks",
+      "run": "plan-checks",
+      "on_fail": "fix"
+    },
+    {
+      "id": "summary",
+      "type": "agent",
+      "role": "summarizer",
+      "template": "summary",
+      "title": "Write the delivery summary"
+    }
+  ]
+}

@@ -1,0 +1,68 @@
+{
+  "name": "practice",
+  "description": "A short first run on a sample project: plan, your approval, fix, review, checks and a summary.",
+  "steps": [
+    {
+      "id": "requirement",
+      "type": "agent",
+      "role": "requirement-owner",
+      "template": "requirement",
+      "title": "Pin down the requirement",
+      "instructions": "This is the owner's practice run. Before you start, tell them in one or two plain sentences what this step does and what they will be asked next."
+    },
+    {
+      "id": "design",
+      "type": "agent",
+      "role": "architect",
+      "template": "design",
+      "title": "Design and plan",
+      "plan": true,
+      "instructions": "This is the owner's practice run. Before you start, tell them in one or two plain sentences what this step does and what they will be asked next."
+    },
+    {
+      "id": "approve",
+      "type": "gate",
+      "title": "Approve your practice plan",
+      "show": [
+        "requirement",
+        "design",
+        "plan"
+      ],
+      "sendback_to": "design"
+    },
+    {
+      "id": "implement",
+      "type": "agent",
+      "role": "developer",
+      "template": "change",
+      "title": "Implement the approved plan",
+      "implements": true,
+      "instructions": "This is the owner's practice run. Before you start, tell them in one or two plain sentences what this step does and what they will be asked next."
+    },
+    {
+      "id": "review",
+      "type": "agent",
+      "role": "reviewer",
+      "template": "review",
+      "title": "Review the change without editing it",
+      "review": true,
+      "on_fail": "implement",
+      "instructions": "This is the owner's practice run. Before you start, tell them in one or two plain sentences what this step does and what they will be asked next."
+    },
+    {
+      "id": "test",
+      "type": "script",
+      "title": "gately runs the approved checks",
+      "run": "plan-checks",
+      "on_fail": "implement"
+    },
+    {
+      "id": "summary",
+      "type": "agent",
+      "role": "summarizer",
+      "template": "summary",
+      "title": "Write the delivery summary",
+      "instructions": "This is the owner's practice run. Before you start, tell them in one or two plain sentences what this step does and what they will be asked next."
+    }
+  ]
+}

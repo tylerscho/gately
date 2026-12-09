@@ -1,0 +1,32 @@
+{
+  "name": "plan-only",
+  "description": "Plan without changing code: a requirement and a design for you to approve.",
+  "steps": [
+    {
+      "id": "requirement",
+      "type": "agent",
+      "role": "requirement-owner",
+      "template": "requirement",
+      "title": "Pin down the requirement"
+    },
+    {
+      "id": "design",
+      "type": "agent",
+      "role": "architect",
+      "template": "design",
+      "title": "Design and plan",
+      "plan": true
+    },
+    {
+      "id": "approve",
+      "type": "gate",
+      "title": "Approve the requirement and the plan",
+      "show": [
+        "requirement",
+        "design",
+        "plan"
+      ],
+      "sendback_to": "design"
+    }
+  ]
+}

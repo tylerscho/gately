@@ -1,0 +1,94 @@
+{
+  "name": "large",
+  "description": "A risky or wide change: the requirement is approved before design, and the design, review and test results each wait for your approval.",
+  "steps": [
+    {
+      "id": "requirement",
+      "type": "agent",
+      "role": "requirement-owner",
+      "template": "requirement",
+      "title": "Pin down the requirement"
+    },
+    {
+      "id": "confirm-requirement",
+      "type": "gate",
+      "title": "Confirm the requirement",
+      "show": [
+        "requirement"
+      ]
+    },
+    {
+      "id": "design",
+      "type": "agent",
+      "role": "architect",
+      "template": "design",
+      "title": "Design and plan",
+      "plan": true
+    },
+    {
+      "id": "approve-design",
+      "type": "gate",
+      "title": "Approve the design and the plan",
+      "show": [
+        "design",
+        "plan"
+      ],
+      "sendback_to": "design"
+    },
+    {
+      "id": "implement",
+      "type": "agent",
+      "role": "developer",
+      "template": "change",
+      "title": "Implement the approved plan",
+      "implements": true
+    },
+    {
+      "id": "review",
+      "type": "agent",
+      "role": "reviewer",
+      "template": "review",
+      "title": "Review the change without editing it",
+      "review": true,
+      "on_fail": "implement"
+    },
+    {
+      "id": "accept-review",
+      "type": "gate",
+      "title": "Accept the review",
+      "show": [
+        "review"
+      ]
+    },
+    {
+      "id": "test",
+      "type": "script",
+      "title": "gately runs the approved checks",
+      "run": "plan-checks",
+      "on_fail": "implement"
+    },
+    {
+      "id": "accept-tests",
+      "type": "gate",
+      "title": "Accept the test results",
+      "show": [
+        "checks"
+      ]
+    },
+    {
+      "id": "knowledge",
+      "type": "agent",
+      "role": "knowledge-keeper",
+      "template": "knowledge",
+      "title": "Record a reusable lesson, or skip",
+      "optional": true
+    },
+    {
+      "id": "summary",
+      "type": "agent",
+      "role": "summarizer",
+      "template": "summary",
+      "title": "Write the delivery summary"
+    }
+  ]
+}

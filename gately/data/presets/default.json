@@ -1,0 +1,26 @@
+{
+  "name": "gately's default",
+  "about": "Clean and calm, with the usual AI looks avoided: no stock gradients, glassy panels, hype or exclamation marks.",
+  "rules": {
+    "monospace font": "fail",
+    "monospace by default": "warn",
+    "em dash": "fail",
+    "exclamation mark": "fail",
+    "emoji": "fail",
+    "hype word": "fail",
+    "powered by AI": "fail",
+    "AI look": "warn",
+    "font not bundled": "fail"
+  },
+  "verdicts": [
+    "Monospace type where people read, unless the project's own look calls for it",
+    "A big system serif clock or headline (Iowan, Georgia) on near-black or cream",
+    "An outlined \"ghost\" button beside a solid one",
+    "Tiny tracked all-caps labels",
+    "Hairline rules and tick marks as decoration",
+    "A metaphor done literally (a notebook, a scoreboard, a tide)",
+    "Cream on black with one red or orange accent"
+  ],
+  "likes": [],
+  "inspirations": []
+}

@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Welcome to gately</title>
+<style>
+/*FONTS*/
+:root{--bg:#F1F1EE;--ink:#1B1D21;--muted:#6E7079;--soft:#4A4D55;--card:#fff;--line:#E4E4E0;--hair:#ECECE8;--green:#2F8F5B;--amber:#E9B949;--focus:#7FA6F0}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 'gately-ui',-apple-system,'Helvetica Neue',sans-serif;-webkit-font-smoothing:antialiased}
+.wrap{max-width:600px;margin:0 auto;padding:20px 20px 64px;min-height:100vh;display:flex;flex-direction:column}
+.bar{display:flex;align-items:center;gap:14px;height:40px}
+.brand{font-weight:600;font-size:15px;letter-spacing:-.01em}
+.progress{flex:1;height:4px;background:#E2E2DD;border-radius:99px;overflow:hidden}
+.progress i{display:block;height:100%;width:0;background:var(--ink);border-radius:99px;transition:width .35s ease}
+.back{background:none;border:0;color:var(--muted);font:inherit;font-size:14px;cursor:pointer;padding:8px 2px;min-width:44px;text-align:right}
+.back[hidden]{visibility:hidden;display:block}
+main{flex:1;padding-top:7vh}
+section{display:none}
+section.on{display:block;animation:in .3s ease}
+@keyframes in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+h1{font-size:30px;line-height:1.2;font-weight:600;letter-spacing:-.02em;margin:0 0 10px;text-wrap:balance}
+.lead{font-size:17px;color:var(--soft);margin:0 0 26px;max-width:46ch}
+.small{font-size:14px;color:var(--muted)}
+.choices{display:grid;gap:10px;margin:0 0 18px}
+.choice{display:flex;align-items:center;gap:14px;width:100%;min-height:60px;padding:14px 18px;border:1px solid var(--line);border-radius:14px;background:var(--card);font:inherit;font-size:16px;font-weight:500;color:var(--ink);text-align:left;cursor:pointer;transition:border-color .15s,box-shadow .15s,transform .05s}
+.choice:hover{border-color:#CFCFC8}
+.choice:active{transform:translateY(1px)}
+.choice[aria-pressed="true"]{border-color:var(--ink);box-shadow:0 0 0 3px rgba(27,29,33,.1)}
+.choice .hint{display:block;font-size:13.5px;font-weight:400;color:var(--muted);margin-top:2px}
+.choice .tick{margin-left:auto;flex:none;width:22px;height:22px;border-radius:50%;border:1.5px solid #CFCFC8}
+.choice[aria-pressed="true"] .tick{background:var(--ink);border-color:var(--ink);box-shadow:inset 0 0 0 4px #fff}
+.found{font-size:12px;font-weight:600;color:var(--green);margin-left:8px}
+label.field{display:block;font-size:14px;font-weight:500;margin:6px 0 6px}
+input[type=text],textarea{width:100%;font:inherit;font-size:16px;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+textarea{min-height:96px;resize:vertical}
+.go{display:inline-flex;align-items:center;justify-content:center;min-height:52px;padding:0 26px;white-space:nowrap;flex:none;border:0;border-radius:14px;background:var(--ink);color:#fff;font:inherit;font-size:16px;font-weight:600;cursor:pointer;box-shadow:inset 0 -3px 0 rgba(0,0,0,.35);text-decoration:none}
+.go:active{transform:translateY(1px)}
+.go:disabled{opacity:.4;cursor:default}
+.go.quiet{background:#fff;color:var(--ink);border:1px solid var(--line);box-shadow:none}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:22px}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.cards{display:grid;gap:12px;margin:0 0 8px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px 20px;display:grid;grid-template-columns:44px 1fr;gap:4px 14px;align-items:start}
+.card svg{grid-row:span 2;width:44px;height:44px}
+.card b{font-weight:600;font-size:16.5px;line-height:1.35}
+.card span{color:var(--soft);font-size:14.5px}
+.rows{background:var(--card);border:1px solid var(--line);border-radius:16px;margin:0 0 8px}
+.row{display:flex;align-items:center;gap:12px;padding:14px 18px;border-top:1px solid var(--hair)}
+.row:first-child{border-top:0}
+.row .k{font-size:13px;color:var(--muted);flex:0 0 140px}
+.row .v{flex:1;font-weight:500}
+.row button{background:none;border:0;color:var(--ink);font:inherit;font-size:14px;text-decoration:underline;cursor:pointer;padding:8px 4px}
+.say{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px;margin:16px 0}
+.say .lbl{font-size:13px;color:var(--muted);margin-bottom:6px}
+.say .line{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.say code{flex:1;min-width:0;font:500 15px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;background:#F6F6F3;border:1px solid var(--hair);border-radius:10px;padding:10px 12px;overflow-wrap:anywhere}
+.copy{background:#fff;border:1px solid var(--line);border-radius:10px;font:inherit;font-size:14px;font-weight:500;padding:9px 14px;cursor:pointer}
+.status{display:flex;gap:12px;align-items:center;padding:14px 18px;border-radius:14px;background:#FFF6DC;color:#5C4400;font-size:15px}
+.status.ok{background:#E8F4EC;color:#1D5E39}
+.dot{width:10px;height:10px;border-radius:50%;background:currentColor;flex:none;animation:pulse 1.4s ease-in-out infinite}
+.status.ok .dot{animation:none}
+@keyframes pulse{50%{opacity:.3}}
+.facts{margin:0;padding:0;list-style:none}
+.facts li{position:relative;padding:6px 0 6px 26px}
+.facts li::before{content:'\2713';position:absolute;left:2px;color:var(--green);font-weight:600}
+.facts code{font:500 14px ui-monospace,SFMono-Regular,Menlo,monospace;background:#F3F3F0;border-radius:6px;padding:1px 5px}
+.split{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.note{font-size:14px;color:var(--muted);margin-top:14px}
+.err{color:#B3261E;font-size:14px;margin-top:8px;min-height:1.2em}
+.three{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.lost{margin:12px 0 0;padding:12px 16px;border-radius:12px;background:#FDECEA;color:#8A1F17;font-size:15px}
+.lost[hidden]{display:none}
+@media (max-width:560px){h1{font-size:25px}main{padding-top:4vh}.split,.three{grid-template-columns:1fr}.row{flex-wrap:wrap}.row .k{flex-basis:100%}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="bar">
+    <span class="brand">gately</span>
+    <div class="progress" aria-hidden="true"><i></i></div>
+    <button class="back" type="button" hidden>Back</button>
+  </div>
+  <div class="lost" id="lost" role="alert" hidden>This page lost its link to gately. Ask your AI to open gately's welcome page again.</div>
+  <main>
+
+  <section data-screen="hello" aria-labelledby="h-hello">
+    <h1 id="h-hello">Your AI plans. You approve. gately checks the work is really done.</h1>
+    <p class="lead">About 10 minutes: a few questions, a practice run, then your own project.</p>
+    <div class="actions"><button class="go" type="button" data-next>Start</button></div>
+  </section>
+
+  <section data-screen="making" aria-labelledby="h-making">
+    <h1 id="h-making">What are you making?</h1>
+    <p class="lead">So the examples and the first steps fit what you do.</p>
+    <div class="choices" data-answer="making">
+      <button class="choice" type="button" data-value="web">A website or web app<span class="tick"></span></button>
+      <button class="choice" type="button" data-value="app">A phone app<span class="tick"></span></button>
+      <button class="choice" type="button" data-value="tool">A script or small tool<span class="tick"></span></button>
+      <button class="choice" type="button" data-value="unsure">Not sure yet<span class="tick"></span></button>
+    </div>
+  </section>
+
+  <section data-screen="experience" aria-labelledby="h-experience">
+    <h1 id="h-experience">How much have you built before?</h1>
+    <p class="lead">gately explains more when you are new. You can change this later.</p>
+    <div class="choices" data-answer="experience">
+      <button class="choice" type="button" data-value="none">Nothing yet<span class="tick"></span></button>
+      <button class="choice" type="button" data-value="little">A little, with AI<span class="tick"></span></button>
+      <button class="choice" type="button" data-value="fair">A fair amount<span class="tick"></span></button>
+    </div>
+  </section>
+
+  <section data-screen="ai" aria-labelledby="h-ai">
+    <h1 id="h-ai">Which AI do you use?</h1>
+    <p class="lead">gately works through it. Every instruction will name the right app.</p>
+    <div class="choices" data-answer="ai">
+      <button class="choice" type="button" data-value="claude"><span>Claude Code<span class="found" data-found="claude" hidden>On this Mac</span></span><span class="tick"></span></button>
+      <button class="choice" type="button" data-value="codex"><span>Codex<span class="found" data-found="codex" hidden>On this Mac</span></span><span class="tick"></span></button>
+    </div>
+  </section>
+
+  <section data-screen="first" aria-labelledby="h-first">
+    <h1 id="h-first">What would you like to do first?</h1>
+    <p class="lead">Your first real run will start from this.</p>
+    <div class="choices" data-answer="first" data-stay>
+      <button class="choice" type="button" data-value="fix">Fix something<span class="tick"></span></button>
+      <button class="choice" type="button" data-value="add">Add something<span class="tick"></span></button>
+      <button class="choice" type="button" data-value="new">Start something new<span class="tick"></span></button>
+    </div>
+    <label class="field" for="first-words">In your own words (optional)</label>
+    <input type="text" id="first-words" data-text="first_words" maxlength="300" placeholder="For example: the sign-up button does nothing on phones">
+    <div class="actions"><button class="go" type="button" data-next data-needs="first">Continue</button></div>
+  </section>
+
+  <section data-screen="design" aria-labelledby="h-design">
+    <h1 id="h-design">How should your designs look?</h1>
+    <p class="lead">This is a starting point for your taste. Each project still gets a look of its own.</p>
+    <div class="choices" data-answer="design" data-stay>
+      <button class="choice" type="button" data-value="default"><span>Start from gately's default<span class="hint">Clean and calm, with the usual AI looks avoided: no stock gradients, glassy panels or hype.</span></span><span class="tick"></span></button>
+      <button class="choice" type="button" data-value="plain"><span>Start plain<span class="hint">Only the basics: clear, readable and working on phones. You add the rest.</span></span><span class="tick"></span></button>
+    </div>
+    <label class="field" for="design-like">A site or app you like the look of (optional)</label>
+    <input type="text" id="design-like" data-text="design_like" maxlength="200" placeholder="For example: linear.app, for its calm layout">
+    <p class="note">You can change this any time: <a href="taste" target="_blank" rel="noopener">see and change your taste</a>.</p>
+    <div class="actions"><button class="go" type="button" data-next data-needs="design">Continue</button></div>
+  </section>
+
+  <section data-screen="value" aria-labelledby="h-value">
+    <h1 id="h-value">What gately does for you</h1>
+    <p class="lead">Your AI does the work. gately holds it to a plan you agreed.</p>
+    <div class="cards" id="value-cards"></div>
+    <div class="actions"><button class="go" type="button" data-next>Continue</button></div>
+  </section>
+
+  <section data-screen="answers" aria-labelledby="h-answers">
+    <h1 id="h-answers">Your answers</h1>
+    <p class="lead">Check them, and change anything that is not right.</p>
+    <div class="rows" id="answer-rows"></div>
+    <div class="actions"><button class="go" type="button" data-next>Start my practice run</button></div>
+  </section>
+
+  <section data-screen="practice" aria-labelledby="h-practice">
+    <h1 id="h-practice">Your practice run</h1>
+    <p class="lead">A tiny tip calculator with one bug. Your AI fixes it, and you approve its plan on the way.</p>
+    <div class="say">
+      <div class="lbl" id="say-where">Go back to your AI chat and type:</div>
+      <div class="line"><code id="say-line">Start my gately practice run</code><button class="copy" type="button" data-copy="say-line">Copy</button></div>
+    </div>
+    <div class="status" id="practice-status" role="status"><span class="dot"></span><span>Waiting for your AI to start</span></div>
+    <p class="note">Your AI will ask before it runs a command. Choose Allow. When gately needs your decision, a page opens here in your browser, and only you press Approve.</p>
+  </section>
+
+  <section data-screen="done" aria-labelledby="h-done">
+    <h1 id="h-done">You finished your first run</h1>
+    <p class="lead">Here is what happened, in plain facts.</p>
+    <ul class="facts" id="done-facts"></ul>
+    <div class="actions">
+      <a class="go" id="see-it" href="practice/index.html" target="_blank" rel="noopener" hidden>See it working</a>
+      <a class="go quiet" id="read-guides" href="guides" target="_blank" rel="noopener" hidden>Read the guides</a>
+      <button class="go quiet" type="button" data-next>Continue</button>
+    </div>
+  </section>
+
+  <section data-screen="project" aria-labelledby="h-project">
+    <h1 id="h-project">Now your own project</h1>
+    <p class="lead">Start while it is fresh. gately needs a folder for the project.</p>
+    <div class="split" role="group" aria-label="Which project">
+      <button class="choice" type="button" data-kind="new" aria-pressed="false">A new project<span class="tick"></span></button>
+      <button class="choice" type="button" data-kind="have" aria-pressed="false">One I already have<span class="tick"></span></button>
+    </div>
+    <div id="new-project" hidden>
+      <label class="field" for="project-name">Name it</label>
+      <div class="line" style="display:flex;gap:10px;align-items:stretch"><input type="text" id="project-name" style="min-width:0;flex:1" maxlength="60" placeholder="For example: tip app"><button class="go" type="button" id="make-project">Make it</button></div>
+      <div class="err" id="project-error" role="alert"></div>
+    </div>
+    <div id="open-chat" hidden>
+      <div class="say"><div class="lbl">Open a new chat in your project folder:</div><div id="chat-how"></div></div>
+      <div class="say"><div class="lbl">Then type:</div><div class="line"><code id="first-line"></code><button class="copy" type="button" data-copy="first-line">Copy</button></div></div>
+      <div class="actions"><button class="go" type="button" data-next>One last thing</button></div>
+    </div>
+  </section>
+
+  <section data-screen="feedback" aria-labelledby="h-feedback">
+    <h1 id="h-feedback">How was it?</h1>
+    <p class="lead">Two quick questions. Your answers stay on this Mac unless you send them.</p>
+    <label class="field" for="confusing">What was confusing?</label>
+    <textarea id="confusing" maxlength="1500" placeholder="Anything that made you stop or guess"></textarea>
+    <p class="field" style="font-size:14px;font-weight:500;margin:18px 0 6px">Would you use gately on your own project?</p>
+    <div class="three" data-answer-local="again">
+      <button class="choice" type="button" data-value="yes">Yes<span class="tick"></span></button>
+      <button class="choice" type="button" data-value="maybe">Maybe<span class="tick"></span></button>
+      <button class="choice" type="button" data-value="no">No<span class="tick"></span></button>
+    </div>
+    <div class="actions">
+      <button class="go" type="button" id="save-feedback">Save</button>
+      <a class="go quiet" id="send-feedback" hidden>Send</a>
+    </div>
+    <p class="note" id="feedback-done" role="status"></p>
+  </section>
+
+  </main>
+</div>
+<script>
+(function(){
+var ORDER=['hello','making','experience','ai','first','design','value','answers','practice','done','project','feedback'];
+var LABELS={making:{web:'A website or web app',app:'A phone app',tool:'A script or small tool',unsure:'Not sure yet'},
+ experience:{none:'Nothing yet',little:'A little, with AI',fair:'A fair amount'},ai:{claude:'Claude Code',codex:'Codex'},
+ first:{fix:'Fix something',add:'Add something',new:'Start something new'},design:{default:"gately's default",plain:'Plain'}};
+var QUESTIONS={making:'What you are making',experience:'Built before',ai:'Your AI',first:'First thing to do',design:'Designs start from'};
+var S={profile:{},practice:{state:'not started'},detected:[],release:{}};var history=[];var current=null;var editing=false;var local={};
+function $(s){return document.querySelector(s)}function $$(s){return [].slice.call(document.querySelectorAll(s))}
+function esc(t){return String(t==null?'':t).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
+function lost(){$('#lost').hidden=false}
+function post(route,body){return fetch(route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(function(r){return r.json().then(function(j){if(!r.ok)throw j;return j},function(){lost();throw {}})},function(e){lost();throw e})}
+function load(){return fetch('state').then(function(r){if(!r.ok)throw r;return r.json()}).then(function(j){S=j;$('#lost').hidden=true;return j},function(e){lost();throw e})}
+setInterval(function(){if(document.visibilityState==='visible')load().catch(function(){})},300000);
+function needsDesign(){return S.profile.making==='web'||S.profile.making==='app'}
+function visible(id){return id!=='design'||needsDesign()}
+function nextOf(id){var i=ORDER.indexOf(id);for(var j=i+1;j<ORDER.length;j++){if(visible(ORDER[j]))return ORDER[j]}return id}
+function show(id,push){if(current&&push!==false)history.push(current);current=id;
+ $$('section').forEach(function(s){s.classList.toggle('on',s.dataset.screen===id)});
+ var steps=ORDER.filter(visible);$('.progress i').style.width=Math.round(100*(steps.indexOf(id)+1)/steps.length)+'%';
+ $('.back').hidden=!history.length;paint();var h=$('section.on h1');if(h){h.setAttribute('tabindex','-1');h.focus({preventScroll:true})}window.scrollTo(0,0)}
+function advance(){if(editing){editing=false;history.pop();show('answers',false);return}show(nextOf(current))}
+function paint(){
+ $$('[data-answer]').forEach(function(g){var key=g.dataset.answer;g.querySelectorAll('.choice').forEach(function(b){b.setAttribute('aria-pressed',String(S.profile[key]===b.dataset.value))})});
+ $$('[data-text]').forEach(function(i){if(document.activeElement!==i)i.value=S.profile[i.dataset.text]||''});
+ $$('[data-needs]').forEach(function(b){b.disabled=!S.profile[b.dataset.needs]});
+ (S.detected||[]).forEach(function(k){var f=$('[data-found="'+k+'"]');if(f)f.hidden=false});
+ if(current==='value')paintValue();if(current==='answers')paintAnswers();if(current==='practice')paintPractice();if(current==='done')paintDone();if(current==='project')paintProject();if(current==='feedback')paintFeedback()}
+var ICON={approve:'<svg viewBox="0 0 44 44" aria-hidden="true"><rect width="44" height="44" rx="12" fill="#F1F1EE"/><path d="M14 22.5l5.5 5.5L30 17" fill="none" stroke="#1B1D21" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+ checks:'<svg viewBox="0 0 44 44" aria-hidden="true"><rect width="44" height="44" rx="12" fill="#E8F4EC"/><rect x="12" y="13" width="20" height="4" rx="2" fill="#2F8F5B"/><rect x="12" y="20" width="14" height="4" rx="2" fill="#2F8F5B"/><rect x="12" y="27" width="17" height="4" rx="2" fill="#2F8F5B"/></svg>',
+ review:'<svg viewBox="0 0 44 44" aria-hidden="true"><rect width="44" height="44" rx="12" fill="#FFF6DC"/><circle cx="20" cy="20" r="7" fill="none" stroke="#5C4400" stroke-width="2.6"/><path d="M25 25l6 6" stroke="#5C4400" stroke-width="2.6" stroke-linecap="round"/></svg>'};
+function paintValue(){var cards=[['approve','You approve the plan before any code changes','You see what it will deliver, the files it may touch and the commands it will run. Nothing happens until you say yes.'],
+ ['checks','gately runs the checks itself, so "it works" is real','Your AI cannot just say the tests passed. gately runs them and keeps the real result.'],
+ ['review','A second AI reviews the work','A fresh AI reads the change without editing it, and anything serious goes back to be fixed.']];
+ var beginner=S.profile.experience==='none'||S.profile.experience==='little';if(!beginner)cards=[cards[1],cards[0],cards[2]];
+ $('#value-cards').innerHTML=cards.map(function(c){return '<div class="card">'+ICON[c[0]]+'<b>'+esc(c[1])+'</b><span>'+esc(c[2])+'</span></div>'}).join('')}
+function paintAnswers(){var keys=['making','experience','ai','first'];if(needsDesign())keys.push('design');
+ $('#answer-rows').innerHTML=keys.map(function(k){var v=(LABELS[k]||{})[S.profile[k]]||'Not answered';if(k==='first'&&S.profile.first_words)v+=': '+S.profile.first_words;if(k==='design'&&S.profile.design_like)v+=', like '+S.profile.design_like;
+  return '<div class="row"><span class="k">'+esc(QUESTIONS[k])+'</span><span class="v">'+esc(v)+'</span><button type="button" data-edit="'+k+'">Edit</button></div>'}).join('');
+ $$('[data-edit]').forEach(function(b){b.onclick=function(){editing=true;show(b.dataset.edit)}})}
+function aiName(){return S.profile.ai==='codex'?'Codex':'Claude Code'}
+var polling=null;
+function paintPractice(){$('#say-where').textContent='Go back to your '+aiName()+' chat and type:';
+ var p=S.practice||{},st=$('#practice-status'),text;
+ if(p.state==='waiting'){text='Your approval page is open in another tab. Read it, then press Approve or Send back there.'}
+ else if(p.state==='delivered'){show('done');return}
+ else if(p.state==='stopped'){text="gately got stuck: your AI's fix failed its checks twice. Your AI will open a small gately window that asks whether to allow one more round."}
+ else if(p.state==='aborted'){text='Your practice run was stopped. Go back to your AI chat and type: Start my gately practice run'}
+ else if(p.state&&p.state!=='not started'){text='Your AI is working on it'+(p.step?': '+p.step:'')+'.'}
+ else{text='Waiting for your AI to start'}
+ st.className='status'+(p.state==='waiting'?' ok':'');st.lastChild.textContent=text;
+ if(!polling)polling=setInterval(function(){if(current!=='practice'){clearInterval(polling);polling=null;return}load().then(paint,function(){})},3000)}
+function paintDone(){var p=S.practice||{},out=[];
+ if(p.plan&&p.plan.length)out.push('You approved a plan: '+p.plan.map(esc).join('; ')+'.');
+ (p.checks||[]).forEach(function(c){out.push('gately ran the check <code>'+esc(c.id)+'</code>: '+(c.status==='pass'?'it passed.':'it did not pass.'))});
+ if(p.changed&&p.changed.length)out.push('Files changed: '+p.changed.map(function(f){return '<code>'+esc(f)+'</code>'}).join(', ')+'.');
+ if(!out.length)out.push('Your practice run is finished.');
+ $('#done-facts').innerHTML=out.map(function(t){return '<li>'+t+'</li>'}).join('');
+ $('#see-it').hidden=!p.page;$('#read-guides').hidden=!S.guides}
+var kind=null,made=null;
+function firstLine(){var w=(S.profile.first_words||'').trim(),verb={fix:'fix',add:'add',new:'start'}[S.profile.first];
+ if(w&&verb)return 'Use gately to '+verb+' this: '+w;if(w)return 'Use gately to help with this: '+w;
+ return 'Use gately to '+({fix:'fix something small',add:'add something',new:'start this project'}[S.profile.first]||'help me with this project')}
+function paintProject(){$$('[data-kind]').forEach(function(b){b.setAttribute('aria-pressed',String(b.dataset.kind===kind))});
+ $('#new-project').hidden=kind!=='new';var ready=kind==='have'||(kind==='new'&&made);$('#open-chat').hidden=!ready;if(!ready)return;
+ var where=made||'your project folder',cmd=S.profile.ai==='codex'?'codex':'claude',app=S.profile.ai==='codex'?'the Codex app':'the Claude app';
+ var term='cd '+(made?made.replace(/ /g,'\\ '):'your-project-folder');
+ $('#chat-how').innerHTML='<p style="margin:0 0 8px">In '+esc(app)+': start a new chat and choose the folder <b>'+esc(where)+'</b>.</p>'+
+  '<p class="small" style="margin:0 0 6px">Or in the Terminal, one line after the other:</p><div class="line" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><code id="term-line">'+esc(term)+'</code><button class="copy" type="button" data-copy="term-line">Copy</button></div>'+
+  '<div class="line" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px"><code id="term-cmd">'+esc(cmd)+'</code><button class="copy" type="button" data-copy="term-cmd">Copy</button></div>';
+ $('#first-line').textContent=firstLine();wireCopy()}
+function paintFeedback(){$$('[data-answer-local] .choice').forEach(function(b){b.setAttribute('aria-pressed',String(local.again===b.dataset.value))});
+ var r=S.release||{},send=$('#send-feedback');send.hidden=!r.feedback_email;if(r.feedback_email){send.textContent='Send to '+(r.feedback_name||'the person who shared gately');
+  var body='What was confusing: '+($('#confusing').value||'nothing')+'\nWould I use gately on my own project: '+(local.again||'not answered');
+  send.href='mailto:'+encodeURIComponent(r.feedback_email)+'?subject='+encodeURIComponent('gately feedback')+'&body='+encodeURIComponent(body)}}
+function wireCopy(){$$('[data-copy]').forEach(function(b){b.onclick=function(){var t=document.getElementById(b.dataset.copy).textContent;
+ (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){b.textContent='Copied';setTimeout(function(){b.textContent='Copy'},1500)},function(){b.textContent='Select it'})}})}
+$$('[data-answer] .choice').forEach(function(b){b.addEventListener('click',function(){var g=b.closest('[data-answer]'),key=g.dataset.answer,body={};body[key]=b.dataset.value;
+ S.profile[key]=b.dataset.value;paint();post('answers',body).then(function(j){S=j;paint()},function(){});if(!g.hasAttribute('data-stay'))setTimeout(advance,220)})});
+$$('[data-text]').forEach(function(i){var t;i.addEventListener('input',function(){clearTimeout(t);t=setTimeout(function(){var body={};body[i.dataset.text]=i.value;post('answers',body).then(function(j){S.profile=j.profile},function(){})},400)})});
+$$('[data-next]').forEach(function(b){b.addEventListener('click',function(){var text=$$('section.on [data-text]'),body={final:true};text.forEach(function(i){body[i.dataset.text]=i.value});
+ (text.length?post('answers',body).then(function(j){S=j}):Promise.resolve()).then(advance,function(){})})});
+$('.back').addEventListener('click',function(){if(!history.length)return;editing=false;show(history.pop(),false)});
+$$('[data-kind]').forEach(function(b){b.addEventListener('click',function(){kind=b.dataset.kind;paintProject();if(kind==='new')$('#project-name').focus()})});
+$('#make-project').addEventListener('click',function(){var name=$('#project-name').value;$('#project-error').textContent='';
+ post('project',{name:name}).then(function(j){made=j.path;paintProject()},function(j){$('#project-error').textContent=(j&&j.error)?j.error.charAt(0).toUpperCase()+j.error.slice(1)+'.':'That did not work. Try another name.'})});
+$$('[data-answer-local] .choice').forEach(function(b){b.addEventListener('click',function(){local.again=b.dataset.value;paintFeedback()})});
+$('#confusing').addEventListener('input',paintFeedback);
+$('#save-feedback').addEventListener('click',function(){post('feedback',{confusing:$('#confusing').value,again:local.again||''}).then(function(){$('#feedback-done').textContent='Saved on this Mac. Thank you.'+(S.release&&S.release.feedback_email?' Press Send to share it.':'')})});
+wireCopy();
+load().then(function(j){show(j.resume||'hello',false)},function(){show('hello',false)});
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,29 @@
+{
+  "name": "small",
+  "description": "A small, well-understood change: one pass that plans, changes and checks, then a summary. Its checks must be named project checks you approved with `gately checks add`.",
+  "steps": [
+    {
+      "id": "solo",
+      "type": "agent",
+      "role": "solo-developer",
+      "template": "solo",
+      "title": "Plan and make the change",
+      "plan": true,
+      "implements": true
+    },
+    {
+      "id": "test",
+      "type": "script",
+      "title": "gately runs the checks",
+      "run": "plan-checks",
+      "on_fail": "solo"
+    },
+    {
+      "id": "summary",
+      "type": "agent",
+      "role": "summarizer",
+      "template": "summary",
+      "title": "Write the delivery summary"
+    }
+  ]
+}
