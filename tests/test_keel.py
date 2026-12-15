@@ -554,6 +554,22 @@ class FirstVisit(unittest.TestCase):
         for key in ("profile", "detected", "practice", "release", "version", "projects_dir", "resume"):
             self.assertIn(key, data)
 
+    def test_hidden_buttons_stay_hidden(self):
+        # A class rule like .go{display:inline-flex} beats the browser's [hidden]{display:none}, so a hidden
+        # Send button showed and did nothing. Each page needs a .cls[hidden] rule for such classes.
+        import re
+        for page in sorted((ROOT / "gately" / "data").rglob("*.html")):
+            html = page.read_text(encoding="utf-8")
+            css = " ".join(re.findall(r"<style>(.*?)</style>", html, re.S))
+            rules = [(sel.strip(), body) for sel, body in re.findall(r"([^{}]+)\{([^}]*)\}", css)]
+            shown = {sel for sel, body in rules if re.search(r"display:\s*(?!none)", body) and "[hidden]" not in sel}
+            hides = {s.strip() for sel, body in rules if re.search(r"display:\s*none", body) for s in sel.split(",")}
+            for tag in re.findall(r"<[a-z]+\b[^>]*\shidden\b[^>]*>", html):
+                found = re.search(r'class="([^"]*)"', tag)
+                for cls in found.group(1).split() if found else []:
+                    if any(f".{cls}" in [p.strip() for p in sel.split(",")] for sel in shown):
+                        self.assertIn(f".{cls}[hidden]", hides, f"{page.name}: {tag[:60]}")
+
 
 class Markdown(unittest.TestCase):
     def test_everything_is_escaped_and_nothing_is_passed_through(self):
