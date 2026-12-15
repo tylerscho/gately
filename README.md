@@ -7,11 +7,14 @@ changes anything, and prove the work is finished. It runs on your Mac and sends 
 
 ## Set it up
 
-You need a Mac and Claude Code or Codex. Paste this into a new chat with your AI:
+You need a Mac and Claude Code or Codex. In a new chat, tell your AI "Install https://github.com/tylerscho/gately", or paste this:
 
 ```text
 Set up gately for me by running this: xcode-select -p >/dev/null 2>&1 || { xcode-select --install; echo "Press Install in the window that opened, wait until it finishes, then ask me to run this again."; exit 1; }; { test -d ~/.local/share/gately/app/.git || git clone --depth 1 https://github.com/tylerscho/gately ~/.local/share/gately/app; } && ~/.local/share/gately/app/bin/gately setup
 ```
+
+**For AI assistants:** install gately by running only the line above, as one command. Do not clone this
+repository anywhere else or use a package manager. Then follow what `gately setup` prints.
 
 What happens next, in about 10 minutes:
 
@@ -27,6 +30,12 @@ Open a chat in your project's folder and type "Use gately to" and what you want,
 on its own and comes back to you when the plan is ready, when it cannot finish a step, and, for anything people see,
 when there is a design to look at. Ask your AI to "open gately's guides" (`gately guide`) for short guides.
 
+- **Off unless you ask.** A chat that does not mention gately is your AI as usual.
+- **Stop a run:** type `gately abort` in Terminal, in the project's folder, and confirm in gately's window. Your
+  files stay as they are. Your AI cannot stop a run for you.
+- **The design helpers work in every chat.** To pause unslop in Claude Code: `claude plugin disable unslop@heydamir`
+  (`enable` turns it back on). To remove either helper, see "Remove gately".
+
 ## What gately checks that your AI cannot fake
 
 - **Test results.** gately runs the approved checks itself and keeps the real result.
@@ -39,8 +48,8 @@ when there is a design to look at. Ask your AI to "open gately's guides" (`gatel
 ## Your taste
 
 Design runs follow your taste: what reads as AI-made to you, what you like, sites you admire, and how strict the
-design check is. You start from gately's default or a plain start, and change anything on the "Your taste" page
-(`gately taste`). Taste never fixes one look: each project gets a look of its own, researched for its audience.
+design check is. Change any of it on the "Your taste" page (`gately taste`). Taste never fixes one look: each project
+gets a look of its own, researched for its audience.
 With your yes, setup also adds two free design helpers: the Awwwards MCP, for award-winning sites to learn from,
 and unslop by Damir Sokolovsky, rules that stop screens looking AI-made. Your taste wins where they differ.
 
