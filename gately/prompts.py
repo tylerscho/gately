@@ -87,6 +87,9 @@ def build(engine, run):
                     f"something from in {run.artifacts / 'references'}/ and credit it in the report's References "
                     "section. If the tools fail or are missing, research by reading sites and write \"references read, "
                     "not seen\"."]
+        note = unslop_note(step["id"])
+        if note:
+            out += ["", note]
         owner = taste.prompt_text()
         if owner:
             out.append(owner)
@@ -188,3 +191,25 @@ def build(engine, run):
     if profile.beginner():
         out += ["", BEGINNER]
     return "\n".join(out)
+
+
+UNSLOP_USE = {
+    "direction": "shape each direction with its method: a character, a world, where the colour goes and one signature detail",
+    "design": "plan the screens with its passes, in its order",
+    "implement": "apply its passes in order to every screen you build: spacing, colour, icons, copy, type, layout, details, "
+                 "visuals, motion",
+    "review": "use only its list of AI-made signs to check every changed screen, and do not apply its fixes. Report each "
+              "sign you find as a finding: [minor], or [major] only when it breaks this project's look or gately's "
+              "design check fails it",
+}
+
+
+def unslop_note(step_id):
+    """What a design step does with the unslop skill, if the AI has it. Empty for other steps."""
+    use = UNSLOP_USE.get(step_id)
+    if not use:
+        return ""
+    return ("unslop: if you have the unslop skill (unslop by Damir Sokolovsky), read its SKILL.md and use it here: "
+            f"{use}. Do not stop to propose a direction or ask the owner: gately's look pick and plan approval are "
+            "where they steer. The owner's taste and this project's look win where unslop differs. If you do not "
+            "have it, carry on without it.")

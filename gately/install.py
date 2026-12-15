@@ -75,6 +75,10 @@ def doctor():
     added = [name for key, name in (("claude", "Claude Code"), ("codex", "Codex")) if have[key]]
     notes.append("design references (Awwwards MCP): " + (f"added to {' and '.join(added)}" if added else
                  "not added; ask your AI to add gately's design references (gately setup shows how)"))
+    uns = references.unslop_added()
+    added = [name for key, name in (("claude", "Claude Code"), ("codex", "Codex")) if uns[key]]
+    notes.append("design rules (unslop by Damir Sokolovsky): " + (f"added to {' and '.join(added)}" if added else
+                 "not added; ask your AI to add gately's design helpers (gately setup shows how)"))
     notes.append(f"state folder: {home()}")
     return notes
 
@@ -149,11 +153,12 @@ def setup(check_git=git_works, start_welcome=None, open_url=None, zprofile=None,
              f"  and run `{g} welcome` and `{g} ask` outside the sandbox (they open a page on this Mac); the person "
              "approves that."]
     from . import profile, references
-    have = references.configured()
+    have, uns = references.configured(), references.unslop_added()
     names = {"claude": "Claude Code", "codex": "Codex"}
-    missing = [ai for ai in (profile.detect_ai() or ["claude"]) if not have.get(ai)]
+    missing = [ai for ai in (profile.detect_ai() or ["claude"]) if not (have.get(ai) and uns.get(ai))]
     if missing:
         node = references.node_ok()
         for ai in missing:
-            lines += ["", f"If you are {names[ai]}:", references.setup_steps(ai, node)]
+            lines += ["", f"If you are {names[ai]}:",
+                      references.setup_steps(ai, node, awwwards=not have.get(ai), unslop=not uns.get(ai))]
     return "\n".join(line for line in lines if line is not None).replace("\n\n\n", "\n\n").strip()

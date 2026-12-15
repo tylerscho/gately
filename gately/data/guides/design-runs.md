@@ -15,6 +15,9 @@ Your taste is a short list of what you like, what you never want, and sites you 
 never fixes a look: the project and its audience decide that. To see or change it, ask your AI to open your taste,
 or run `gately taste`.
 
+If you added unslop (design rules by Damir Sokolovsky) at setup, every design step uses it to catch the signs of
+AI-made screens. Your taste wins where they differ.
+
 ## Looking at the design
 
 Before anything is built, you see a working mockup. Click around it as normal. To leave a note on a spot, hold the

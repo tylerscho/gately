@@ -41,7 +41,8 @@ when there is a design to look at. Ask your AI to "open gately's guides" (`gatel
 Design runs follow your taste: what reads as AI-made to you, what you like, sites you admire, and how strict the
 design check is. You start from gately's default or a plain start, and change anything on the "Your taste" page
 (`gately taste`). Taste never fixes one look: each project gets a look of its own, researched for its audience.
-With your yes, setup also adds the Awwwards MCP to your AI, so design runs can look at award-winning sites.
+With your yes, setup also adds two free design helpers: the Awwwards MCP, for award-winning sites to learn from,
+and unslop by Damir Sokolovsky, rules that stop screens looking AI-made. Your taste wins where they differ.
 
 ## What it changes on your Mac
 
@@ -54,7 +55,8 @@ With your yes, setup also adds the Awwwards MCP to your AI, so design runs can l
   folders: `writable_roots` under `[sandbox_workspace_write]`. Pages that open in your browser run outside Codex's
   safe box, and Codex asks you each time.
 - Only if you said yes: the Awwwards MCP in your AI's settings, and Node.js in `~/.local/share/gately/node` if your
-  Mac did not have it.
+  Mac did not have it. unslop as a Claude Code plugin (`unslop@heydamir`), or for Codex in `~/.agents/skills/unslop`,
+  downloaded to `~/.local/share/gately/unslop`.
 
 gately itself never connects to the internet. Downloads and updates are done by your AI.
 
@@ -69,8 +71,8 @@ gately itself never connects to the internet. Downloads and updates are done by 
 
 ## Update
 
-Ask your AI to "update gately". It runs `git -C ~/.local/share/gately/app pull`, then `gately setup`. Your runs and
-taste stay.
+Ask your AI to "update gately". It runs `git -C ~/.local/share/gately/app pull`, then `gately setup`, and updates
+unslop if you have it. Your runs and taste stay.
 
 ## Remove gately
 
@@ -84,9 +86,11 @@ rm -rf ~/gately-practice
 Then delete the line ending `# added by gately setup` from `~/.zprofile`. With Codex, also remove gately's three
 folders from `writable_roots` under `[sandbox_workspace_write]` in `~/.codex/config.toml` (and the section, if
 nothing else is left in it). To remove your runs and taste too:
-`rm -rf ~/.gately`. If you added the Awwwards MCP: `claude mcp remove awwwards` (or `codex mcp remove awwwards`).
+`rm -rf ~/.gately`. If you added the Awwwards MCP: `claude mcp remove awwwards` (or `codex mcp remove awwwards`). If you added unslop:
+`claude plugin uninstall unslop@heydamir` (or, for Codex, `rm -rf ~/.agents/skills/unslop`).
 
 ## Licence
 
 gately is under the MIT licence: see `LICENSE`. The fonts it bundles (Poppins and Archivo) are under the
-SIL Open Font License: see `gately/data/fonts/`.
+SIL Open Font License: see `gately/data/fonts/`. unslop is by Damir Sokolovsky, https://github.com/heydamir/unslop,
+under CC BY 4.0. gately does not include it: setup installs it from his repository.

@@ -56,7 +56,9 @@ network access and never edits project files; you do the work, gately holds you 
 ## Updating
 
 When the owner asks to update gately, run `git -C <app folder> pull` (the folder `gately` runs from, normally
-`~/.local/share/gately/app`), then `gately setup`. Their runs and taste are kept.
+`~/.local/share/gately/app`), then `gately setup`. Their runs and taste are kept. If they have unslop, update it too:
+in Claude Code, `claude plugin update unslop@heydamir`; in Codex (outside the sandbox),
+`git -C ~/.local/share/gately/unslop pull`, then `cp -R ~/.local/share/gately/unslop/skills/unslop ~/.agents/skills/`.
 
 ## Never
 

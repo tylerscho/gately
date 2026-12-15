@@ -1395,6 +1395,23 @@ class Setup(unittest.TestCase):
         self.assertIn("writable_roots", out)
         self.assertIn(" practice", out)
 
+    def test_setup_offers_unslop_until_it_is_added(self):
+        with mock.patch.object(profile, "detect_ai", return_value=["claude"]):
+            self.assertIn("unslop", self.setup_ok())
+            both = {"claude": True, "codex": True}
+            with mock.patch.object(references, "unslop_added", return_value=both), \
+                    mock.patch.object(references, "configured", return_value=both):
+                out = self.setup_ok()
+        self.assertNotIn("unslop", out)
+        self.assertNotIn("Shall I add", out)
+        with mock.patch.object(profile, "detect_ai", return_value=["claude"]), \
+                mock.patch.object(references, "configured", return_value=both), \
+                mock.patch.object(references, "unslop_added", return_value={"claude": False, "codex": False}):
+            update = self.setup_ok()
+        self.assertIn("unslop", update)
+        self.assertIn("Shall I add it?", update)
+        self.assertNotIn("claude mcp add", update)
+
     def test_setup_adds_the_path_line_once_and_only_when_needed(self):
         self.setup_ok()
         self.setup_ok()
@@ -1537,6 +1554,35 @@ class TasteSettings(Base):
         self.assertIn("Awwwards", brief)
         self.assertRegex(brief, r"/artifacts/references")
 
+    def test_design_briefs_use_unslop(self):
+        brief = self.ui_brief(to_direction=True)
+        self.assertIn("unslop", brief)
+        self.assertIn("The owner's taste and this project's look win", brief.split("unslop", 1)[1])
+        self.assertIn("spacing, colour, icons, copy, type, layout, details, visuals, motion", prompts.unslop_note("implement"))
+        self.assertIn("finding", prompts.unslop_note("review"))
+        self.assertIn("do not apply its fixes", prompts.unslop_note("review"))
+        self.assertIn("[minor]", prompts.unslop_note("review"))
+        self.assertEqual("", prompts.unslop_note("summary"))
+        self.assertEqual("", prompts.unslop_note("requirement"))
+        for step in ("direction", "design", "implement", "review"):
+            self.assertIn("Do not stop to", prompts.unslop_note(step), step)
+
+    def test_only_design_briefs_mention_unslop(self):
+        run = self.engine.start("standard", "Fix the export script")
+        self.fill(run, "requirement", report(["Goal", "Scope", "Out of scope", "Acceptance criteria", "States and transitions",
+                                              "Open questions"], {"Acceptance criteria": "- AC1: add(2, 3) returns 5"}))
+        self.engine.submit(run.id)
+        briefs = {"design": prompts.build(self.engine, self.engine.status(run.id))}
+        run = self.to_implement()
+        briefs["implement"] = prompts.build(self.engine, self.engine.status(run.id))
+        (self.repo / "app.py").write_text("def add(a, b):\n    return a + b\n")
+        self.fill(run, "implement", report(["What changed", "How I checked it", "Left out or unsure"]))
+        self.engine.submit(run.id)
+        briefs["review"] = prompts.build(self.engine, self.engine.status(run.id))
+        for step, brief in briefs.items():
+            self.assertIn(f"'{step}'", brief.splitlines()[0], "the brief is for that step")
+            self.assertNotIn("unslop", brief, step)
+
     def test_apply_preset_and_change_one_rule(self):
         taste.apply_preset("plain")
         self.assertEqual("off", taste.levels()["em dash"])
@@ -1647,12 +1693,74 @@ class References(Base):
 
     def test_setup_asks_first_and_pins_the_version(self):
         text = references.setup_steps("claude", node=False)
-        self.assertIn("Shall I add it?", text)
+        self.assertIn("Shall I add both?", text)
+        only = references.setup_steps("claude", node=False, unslop=False)
+        self.assertIn("Shall I add it?", only)
+        self.assertIn("awwwards-mcp@1.23.0", only)
         self.assertIn("awwwards-mcp@1.23.0", text)
         self.assertIn("nodejs.org", text)
         self.assertIn("claude mcp add", text)
         self.assertIn("codex mcp add awwwards --env AWWWARDS_MCP_PROFILE=core", references.setup_steps("codex", node=True))
         self.assertNotIn("nodejs.org", references.setup_steps("codex", node=True))
+
+    def test_unslop_added_reads_plugins_and_skill_folders(self):
+        root = Path(self.tmp.name)
+        plugins, skills, agents = root / "installed_plugins.json", root / "claude-skills", root / "agents-skills"
+        none = references.unslop_added(plugins, skills, agents)
+        self.assertEqual({"claude": False, "codex": False}, none)
+        plugins.write_text('{"version": 2, "plugins": {"unslop@heydamir": [{}]}}')
+        (agents / "unslop").mkdir(parents=True)
+        (agents / "unslop" / "SKILL.md").write_text("x")
+        before = plugins.read_text()
+        self.assertEqual({"claude": True, "codex": True}, references.unslop_added(plugins, skills, agents))
+        self.assertEqual(before, plugins.read_text())
+        plugins.unlink()
+        (skills / "unslop").mkdir(parents=True)
+        (skills / "unslop" / "SKILL.md").write_text("x")
+        self.assertTrue(references.unslop_added(plugins, skills, agents)["claude"], "a copied skill counts too")
+
+    def test_unslop_added_counts_codex_skill_installer_folder(self):
+        root = Path(self.tmp.name)
+        codex_skills = root / "codex-home" / "skills"
+        (codex_skills / "unslop").mkdir(parents=True)
+        (codex_skills / "unslop" / "SKILL.md").write_text("x")
+        self.assertTrue(references.unslop_added(root / "none.json", root / "s", root / "a", codex_skills)["codex"])
+        with mock.patch.dict(os.environ, {"CODEX_HOME": str(root / "codex-home")}):
+            self.assertTrue(references.unslop_added(root / "none.json", root / "s", root / "a")["codex"])
+
+    def test_unslop_check_survives_bad_plugin_files(self):
+        root = Path(self.tmp.name)
+        plugins = root / "installed_plugins.json"
+        for bad in ("not json", '{"plugins": []}', "[1, 2]"):
+            plugins.write_text(bad)
+            self.assertFalse(references.unslop_added(plugins, root / "s", root / "a")["claude"], bad)
+
+    def test_unslop_steps_per_ai(self):
+        claude = references.setup_steps("claude", node=True, awwwards=False)
+        self.assertIn("claude plugin marketplace add heydamir/unslop", claude)
+        self.assertIn("claude plugin install unslop@heydamir", claude)
+        codex = references.setup_steps("codex", node=True, awwwards=False)
+        self.assertIn("git clone --depth 1 https://github.com/heydamir/unslop", codex)
+        self.assertIn("~/.agents/skills/", codex)
+        self.assertIn("outside the sandbox", codex)
+        for text in (claude, codex):
+            self.assertIn("Damir Sokolovsky", text)
+            self.assertNotIn("\u2014", text)
+
+    def test_the_question_says_the_ai_changes_its_settings(self):
+        for kw in ({}, {"awwwards": False}, {"unslop": False}):
+            text = references.setup_steps("claude", True, **kw)
+            self.assertIn("to my settings", text, kw)
+            self.assertIn("from the internet", text, kw)
+            self.assertEqual(1, text.count("free"), kw)
+
+    def test_setup_asks_only_for_what_is_missing(self):
+        text = references.setup_steps("claude", True, awwwards=False)
+        self.assertIn("unslop", text)
+        self.assertIn("Shall I add it?", text)
+        self.assertNotIn("claude mcp add", text)
+        self.assertNotIn("Awwwards", text)
+        self.assertEqual("", references.setup_steps("claude", True, False, False))
 
     def test_briefs_tell_the_ai_to_save_and_credit_references(self):
         role = (ROOT / "gately" / "data" / "roles" / "art-director.md").read_text()
