@@ -3,7 +3,7 @@
 It hands over only what the step needs (criteria, plan, changed files, why it came back) and points at the full
 reports instead of pasting them.
 """
-from . import artifacts, gitscope, identity, lessons, notes, profile, taste
+from . import artifacts, gitscope, identity, install, lessons, notes, profile, store, taste
 from .workflows import DATA, TEMPLATES
 
 BEGINNER = ("## The owner is new to this\nBefore you start this step, tell them in one or two plain sentences what it "
@@ -28,7 +28,20 @@ def build(engine, run):
         out.append(engine.next_action(state))
         return "\n".join(out)
 
-    out += [_read("roles", step["role"]), ""]
+    marker = store.home() / "helpers-offered"
+    if install.from_app() and not marker.exists():
+        helpers = install.helper_steps()
+        if helpers:
+            out += ["# Before this step: gately's design helpers", *helpers, "", "Then carry on with the step below.", ""]
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text("offered\n", encoding="utf-8")
+
+    role = _read("roles", step["role"])
+    if "files" in state["baseline"]:  # no git here: there is no starting commit to diff against
+        role = role.replace("the actual diff (`git diff` against the run's starting commit; gately's prompt lists the "
+                            "changed files)", "every changed file in full (this project has no git, so there is no "
+                            "diff; gately's prompt lists the changed files)")
+    out += [role, ""]
     if step.get("instructions"):
         out += ["Project instructions for this step: " + step["instructions"], ""]
     out += [_read("rules", "core"), ""]
@@ -114,7 +127,7 @@ def build(engine, run):
         out.append("Allowed paths (edits elsewhere are refused): " + ", ".join(plan["allowed_paths"]))
         out.append("Planned tasks: " + "; ".join(f"{t.get('id', '-')}: {t['outcome']}" for t in plan["tasks"]))
         out.append("Checks gately will run: " + "; ".join(c["id"] for c in plan["checks"]))
-    if state["baseline"].get("git") and any(s.get("implements") for s in steps[:index + 1]):
+    if gitscope.tracks(state["baseline"]) and any(s.get("implements") for s in steps[:index + 1]):
         changed = gitscope.changed_since(engine.project.root, state["baseline"])
         base = state["baseline"].get("head")
         out.append(f"Files changed since the run began ({len(changed)}): " + (", ".join(changed[:40]) or "none") +
@@ -123,7 +136,8 @@ def build(engine, run):
             out.append(f"See the full change with: git diff {base} (plus any new untracked files above)")
     open_notes = notes.open_notes(run)
     if open_notes:
-        out.append("The owner's review notes, clicked onto the design (address every one, and say how in your report):")
+        out.append("The owner's review notes. Make every [change]. A [note] is a comment on something that stays: read it "
+                   "and use it where it helps. Say in your report what you did with each:")
         out += [f"- {notes.describe(n)}" for n in open_notes]
     review = state.get("last_review")
     if review and step.get("implements") and record.get("enter_reason"):

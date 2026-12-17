@@ -21,7 +21,7 @@ AI-made screens. Your taste wins where they differ.
 ## Looking at the design
 
 Before anything is built, you see a working mockup. Click around it as normal. To leave a note on a spot, hold the
-Option key and click it. Then approve, or send it back with your notes.
+Option key (next to the Command key) and click it. Then approve, or send it back with your notes.
 
 ## After it is built
 

@@ -10,8 +10,8 @@ This is gately's only network code, and it is local only:
   internet; accepts only small JSON notes; makes no outgoing connections
 - cannot approve anything: approvals stay a native dialog only a person can click
 """
-import fcntl
 import html
+import http.client
 import http.server
 import json
 import mimetypes
@@ -19,6 +19,7 @@ import os
 import re
 import secrets
 import signal
+import socketserver
 import subprocess
 import sys
 import threading
@@ -26,7 +27,7 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import GatelyError
+from . import GatelyError, system
 from .store import atomic_write, home, now
 
 HOST = "127.0.0.1"
@@ -48,11 +49,11 @@ def folder(run_dir):
 @contextmanager
 def _lock(run_dir):
     with open(folder(run_dir) / ".lock", "a+") as stream:
-        fcntl.flock(stream, fcntl.LOCK_EX)
+        system.lock(stream)
         try:
             yield
         finally:
-            fcntl.flock(stream, fcntl.LOCK_UN)
+            system.unlock(stream)
 
 
 def _jsonl(path):
@@ -92,14 +93,39 @@ def info(run_dir):
 
 
 def _info_at(path):
-    if not path.is_file():
-        return None
-    data = json.loads(path.read_text(encoding="utf-8"))
     try:
-        os.kill(data["pid"], 0)
-    except (OSError, KeyError):
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
         return None
-    return data
+    return data if isinstance(data, dict) and system.alive(data.get("pid")) and _answers(data) else None
+
+
+START_SECONDS = 20  # a first start on a slow or busy computer can take a while; it returns as soon as it answers
+
+
+def _not_started(what, where):
+    """Say why a server did not start, with the end of its own log."""
+    log = where / "server.log"
+    try:
+        tail = log.read_text(encoding="utf-8", errors="replace").strip().splitlines()[-8:]
+    except OSError:
+        tail = []
+    how = "it wrote server.json but did not answer" if (where / "server.json").is_file() else "it wrote no server.json"
+    return GatelyError(f"{what} did not start ({how}); the end of {log}:\n" + "\n".join(tail))
+
+
+def _answers(data):
+    """True when gately's server with this secret answers at its port. A process id alone is not enough: once a
+    server has stopped (idle, or the computer restarted), another program can have its id, and gately would end it."""
+    try:
+        connection = http.client.HTTPConnection(HOST, int(data["port"]), timeout=2)
+        try:
+            connection.request("GET", f"/t/{data['token']}/")
+            return connection.getresponse().status == 200
+        finally:
+            connection.close()
+    except (OSError, ValueError, KeyError, TypeError, http.client.HTTPException):
+        return False
 
 
 def url(data):
@@ -114,14 +140,21 @@ def state(run_dir):
     i = run_state.get("index", 0)
     step = steps[i]["id"] if 0 <= i < len(steps) else None
     status = _status(run_dir)
-    inbox = _jsonl(folder(run_dir) / "inbox.jsonl")
+    # a review page's choice is gately's to take, not the assistant's: the live page does not count it as waiting
+    inbox = [e for e in _jsonl(folder(run_dir) / "inbox.jsonl") if e.get("kind") != "decision"]
     for entry in inbox:
         entry["status"] = status.get(entry["id"], "sent")
     mockup = run_dir / "artifacts" / "mockup.html"
     rounds = json.loads((folder(run_dir) / "rounds.json").read_text(encoding="utf-8")) if (folder(run_dir) / "rounds.json").is_file() else []
     messages = _jsonl(folder(run_dir) / "messages.jsonl")
     working = any(e["status"] == "seen" for e in inbox)
+    try:  # what the owner confirmed in gately's window, so the review page can say the decision is done
+        asked = json.loads((run_dir / "ask-result.json").read_text(encoding="utf-8"))
+        asked = {"step": asked["step"], "outcome": asked["outcome"]} if isinstance(asked, dict) else None
+    except (OSError, ValueError, KeyError):
+        asked = None
     return {"run": run_state["id"], "request": run_state["request"], "step": step, "status": run_state["status"],
+            "ask": asked,
             "mockup": "files/mockup.html" if mockup.is_file() else None,
             "mockup_version": int(mockup.stat().st_mtime * 1000) if mockup.is_file() else 0,
             "inbox": inbox, "rounds": rounds, "messages": messages, "working": working,
@@ -132,6 +165,11 @@ def state(run_dir):
 class _Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = False
+
+    def server_bind(self):
+        # HTTPServer would ask DNS for the computer's full name, which hangs on a Mac with slow or broken DNS.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 class _Base(http.server.BaseHTTPRequestHandler):
@@ -199,7 +237,8 @@ def _handler(run_dir, token, touch):
                 kind = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
                 if kind.startswith("text/"):
                     kind += "; charset=utf-8"
-                policy = PAGE_CSP if target.name.startswith("review-") and target.suffix == ".html" else FILE_CSP
+                review_page = target.name.startswith(("review-", "notes-only-")) and target.suffix == ".html"
+                policy = PAGE_CSP if review_page else FILE_CSP
                 return self._send(200, target.read_bytes(), kind, policy)
             return self._send(404, b"not found", "text/plain")
 
@@ -214,6 +253,9 @@ def _handler(run_dir, token, touch):
             entry = _clean(route, body)
             if entry is None:
                 return self._send(400, b'{"error":"bad note"}')
+            want = _expected(run_dir)
+            if route == "decision" and (not want or (body.get("step"), body.get("page")) != (want["step"], want["page"])):
+                return self._send(409, b'{"error":"this page is out of date"}')  # its page says so; gately takes nothing
             _append(run_dir, "inbox.jsonl", entry)
             return self._send(200, json.dumps({"ok": True, "id": entry["id"]}))
 
@@ -276,27 +318,25 @@ def start(run_dir):
     if running:
         return running
     token = secrets.token_urlsafe(24)
-    log = open(folder(run_dir) / "server.log", "ab")
-    # One argument, so a secret that starts with "-" (about 1 time in 64) is not read as an option.
-    subprocess.Popen([sys.executable, "-I", "-B", str(MAIN), "live", "_serve", f"--run-dir={run_dir}", f"--token={token}"],
-                     stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
-    deadline = time.monotonic() + 8
+    # The child keeps its own copy of the log; closing ours lets Windows remove the folder later.
+    with open(folder(run_dir) / "server.log", "ab") as log:
+        # One argument, so a secret that starts with "-" (about 1 time in 64) is not read as an option.
+        subprocess.Popen([sys.executable, "-I", "-B", str(MAIN), "live", "_serve", f"--run-dir={run_dir}",
+                          f"--token={token}"], stdin=subprocess.DEVNULL, stdout=log, stderr=log, **system.detached())
+    deadline = time.monotonic() + START_SECONDS
     while time.monotonic() < deadline:
         running = info(run_dir)
         if running and running.get("token") == token:
             return running
         time.sleep(0.1)
-    raise GatelyError("the live server did not start; see " + str(folder(run_dir) / "server.log"))
+    raise _not_started("the live server", folder(run_dir))
 
 
 def stop(run_dir):
     running = info(run_dir)
     if not running:
         return False
-    try:
-        os.kill(running["pid"], signal.SIGTERM)
-    except OSError:
-        pass
+    system.terminate(running["pid"])
     (folder(run_dir) / "server.json").unlink(missing_ok=True)
     return True
 
@@ -407,26 +447,23 @@ def start_welcome():
     if running:
         return running
     token = secrets.token_urlsafe(24)
-    log = open(welcome_folder() / "server.log", "ab")
-    subprocess.Popen([sys.executable, "-I", "-B", str(MAIN), "live", "_welcome", f"--token={token}"],
-                     stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
-    deadline = time.monotonic() + 8
+    with open(welcome_folder() / "server.log", "ab") as log:
+        subprocess.Popen([sys.executable, "-I", "-B", str(MAIN), "live", "_welcome", f"--token={token}"],
+                         stdin=subprocess.DEVNULL, stdout=log, stderr=log, **system.detached())
+    deadline = time.monotonic() + START_SECONDS
     while time.monotonic() < deadline:
         running = welcome_info()
         if running and running.get("token") == token:
             return running
         time.sleep(0.1)
-    raise GatelyError("the welcome page did not start; see " + str(welcome_folder() / "server.log"))
+    raise _not_started("the welcome page", welcome_folder())
 
 
 def stop_welcome():
     running = welcome_info()
     if not running:
         return False
-    try:
-        os.kill(running["pid"], signal.SIGTERM)
-    except OSError:
-        pass
+    system.terminate(running["pid"])
     (welcome_folder() / "server.json").unlink(missing_ok=True)
     return True
 
@@ -446,18 +483,45 @@ def wait(run_dir, timeout):
         time.sleep(1)
 
 
-def wait_decision(run_dir, timeout):
-    """The owner's decision from a review page, waiting up to timeout seconds."""
+def expect(run_dir, step, page):
+    """Say which decision the waiting gately takes: the one from its page (page: the page's id) at this step. The
+    server refuses any other, so a click on an older page gets "out of date" and is never taken."""
+    atomic_write(folder(run_dir) / "expect.json", json.dumps({"step": step, "page": page}))
+
+
+def _expected(run_dir):
+    try:
+        want = json.loads((folder(run_dir) / "expect.json").read_text(encoding="utf-8"))
+        return want if isinstance(want, dict) and "step" in want and "page" in want else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def done_expecting(run_dir, page):
+    if _expected(run_dir).get("page") == page:
+        (folder(run_dir) / "expect.json").unlink(missing_ok=True)
+
+
+def wait_decision(run_dir, timeout, step, page):
+    """The owner's decision from the page gately shows now (step and page id, as given to expect), waiting up to
+    timeout seconds. Only that page's decisions are taken, so two waiting gately commands never take each other's.
+    When a newer page takes over (another gately command expects its own), this one stops with an error."""
     deadline = time.monotonic() + timeout
-    while True:
-        status = _status(run_dir)
-        fresh = [e for e in _jsonl(folder(run_dir) / "inbox.jsonl") if e["kind"] == "decision" and e["id"] not in status]
-        if fresh:
-            _set_status(run_dir, [e["id"] for e in fresh], "done")
-            return fresh[-1]
-        if time.monotonic() >= deadline:
-            return None
-        time.sleep(1)
+    try:
+        while True:
+            status = _status(run_dir)
+            mine = [e for e in _jsonl(folder(run_dir) / "inbox.jsonl") if e["kind"] == "decision" and e["id"] not in status
+                    and e["review"].get("step") == step and e["review"].get("page") == page]
+            if mine:
+                _set_status(run_dir, [e["id"] for e in mine], "done")
+                return mine[-1]
+            if _expected(run_dir).get("page") != page:
+                return {"error": "a newer gately page for this decision opened; decide on that page"}
+            if time.monotonic() >= deadline:
+                return None
+            time.sleep(1)
+    finally:  # taken, timed out, interrupted or failed: no click on this page is taken in after this
+        done_expecting(run_dir, page)
 
 
 def say(run_dir, text, done_ids=()):
@@ -511,6 +575,6 @@ def page():
     data = Path(__file__).resolve().parent / "data"
     fonts = "".join(
         f"@font-face{{font-family:'gately-ui';font-weight:{w};src:url(data:font/woff2;base64,"
-        f"{base64.b64encode((data / 'fonts' / f'poppins-{w}-latin.woff2').read_bytes()).decode()}) format('woff2')}}"
+        f"{base64.b64encode((data / 'fonts' / f'manrope-{w}-latin.woff2').read_bytes()).decode()}) format('woff2')}}"
         for w in (400, 500, 600))
     return (data / "live.html").read_text(encoding="utf-8").replace("/*FONTS*/", fonts)

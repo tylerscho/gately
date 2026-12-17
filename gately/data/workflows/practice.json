@@ -17,7 +17,7 @@
       "template": "design",
       "title": "Design and plan",
       "plan": true,
-      "instructions": "This is the owner's practice run. Before you start, tell them in one or two plain sentences what this step does and what they will be asked next."
+      "instructions": "This is the owner's practice run. Before you start, tell them in one or two plain sentences what this step does and what they will be asked next. In this project, run Python with `gately python`, for example the check [\"gately\", \"python\", \"check_tips.py\"], so the practice works on any computer."
     },
     {
       "id": "approve",
@@ -37,7 +37,7 @@
       "template": "change",
       "title": "Implement the approved plan",
       "implements": true,
-      "instructions": "This is the owner's practice run. Before you start, tell them in one or two plain sentences what this step does and what they will be asked next."
+      "instructions": "This is the owner's practice run. Before you start, tell them in one or two plain sentences what this step does and what they will be asked next. Rebuild the page with `gately python build.py`."
     },
     {
       "id": "review",
@@ -47,7 +47,7 @@
       "title": "Review the change without editing it",
       "review": true,
       "on_fail": "implement",
-      "instructions": "This is the owner's practice run. Before you start, tell them in one or two plain sentences what this step does and what they will be asked next."
+      "instructions": "This is the owner's practice run. Before you start, tell them in one or two plain sentences what this step does and what they will be asked next. Run Python with `gately python`, for example `gately python check_tips.py`."
     },
     {
       "id": "test",

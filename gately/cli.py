@@ -1,11 +1,13 @@
 """gately command line."""
 import argparse
+import difflib
 import json
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
-from . import VERSION, GatelyError, dashboard, install, lessons, notes, prompts, taste, workflows
+from . import VERSION, GatelyError, app, dashboard, install, lessons, notes, prompts, system, taste, workflows
 from .engine import Engine
 from .store import Project, home
 
@@ -16,7 +18,10 @@ def _engine_for(run_id):
         if Project().runs_dir.joinpath(run_id, "state.json").is_file():
             return Engine()
         for state_path in (home() / "projects").glob(f"*/runs/{run_id}/state.json"):
-            worktree = Path(json.loads(state_path.read_text(encoding="utf-8"))["worktree"])
+            try:
+                worktree = Path(json.loads(state_path.read_text(encoding="utf-8"))["worktree"])
+            except (OSError, ValueError, KeyError, TypeError):
+                continue  # damaged: it can be closed from its own project's folder
             if worktree.is_dir():
                 return Engine(worktree)
     return Engine()
@@ -48,14 +53,14 @@ def _status_text(engine, state):
 
 def build_parser():
     p = argparse.ArgumentParser(prog="gately", description="Local, offline delivery workflow for coding assistants.")
-    sub = p.add_subparsers(dest="cmd", required=True)
+    sub = p.add_subparsers(dest="cmd", required=True, metavar="<command>")
     s = sub.add_parser("start", help="start a run")
     s.add_argument("workflow")
     s.add_argument("request")
     s.add_argument("--area", help="lesson section to load, for example App or Website")
     for name, text in (("prompt", "brief for the current step"), ("submit", "finish the current step"),
                        ("run-checks", "run the current step's checks"), ("approve", "owner: approve (a dialog asks)"),
-                       ("abort", "owner: abort the run"), ("check", "verify the run's evidence"),
+                       ("abort", "owner: stop the run"), ("check", "verify the run's evidence"),
                        ("status", "where a run stands")):
         c = sub.add_parser(name, help=text)
         c.add_argument("run", nargs="?")
@@ -63,12 +68,13 @@ def build_parser():
             c.add_argument("--reviewer", help="who reviewed (recorded as reported)")
         if name == "status":
             c.add_argument("--json", action="store_true")
-    for name in ("fail", "skip", "escalate"):
-        c = sub.add_parser(name)
+    for name, text in (("fail", "assistant: the current step is blocked"), ("skip", "assistant: skip an optional step"),
+                       ("escalate", "assistant: turn a small run into a standard one")):
+        c = sub.add_parser(name, help=text)
         c.add_argument("run", nargs="?")
         c.add_argument("--reason", required=True)
     c = sub.add_parser("sendback", help="owner: send a run back to a step")
-    c.add_argument("run")
+    c.add_argument("run", nargs="?", help="the run's id (when the project has one open run, it can be left out)")
     c.add_argument("step")
     c.add_argument("--reason", required=True)
     c = sub.add_parser("fork", help="owner: carry a picked-look run on in another clone with a different look")
@@ -134,7 +140,7 @@ def build_parser():
     c.add_argument("run", nargs="?")
     c.add_argument("--wait", action="store_true", help="wait for the owner's decision")
     c.add_argument("--timeout", type=int, default=100)
-    c = sub.add_parser("_ask")
+    c = sub.add_parser("_ask", help=argparse.SUPPRESS)
     c.add_argument("--run", required=True)
     c = sub.add_parser("welcome", help="open the first visit: a few questions, a practice run, then your own project")
     c.add_argument("action", nargs="?", choices=("stop",))
@@ -165,11 +171,21 @@ def build_parser():
     a.add_argument("kind", choices=("like", "dislike", "inspiration"))
     a.add_argument("number", type=int)
     sub.add_parser("doctor", help="check the setup")
-    sub.add_parser("setup", help="set gately up on this Mac and open the welcome page (run by your AI)")
+    c = sub.add_parser("setup", help="set gately up on this Mac and open the welcome page (run by your AI)")
+    c.add_argument("--app", action="store_true", help="used by the gately app")
+    c = sub.add_parser("app", help=argparse.SUPPRESS)
+    a = c.add_subparsers(dest="action", required=True)
+    a.add_parser("watch")
+    a.add_parser("page").add_argument("name")
     c = sub.add_parser("install", help="install the skill for Codex and Claude Code")
     c.add_argument("--dry-run", action="store_true")
-    sub.add_parser("version")
+    sub.add_parser("version", help="show gately's version")
+    sub.add_parser("python", help="run Python with gately's own Python, for example: gately python build.py")
+    sub._choices_actions[:] = [a for a in sub._choices_actions if a.help != argparse.SUPPRESS]  # Python 3.9 lists them
     return p
+
+
+COMMANDS = {action: None for action in build_parser()._subparsers._group_actions[0].choices}
 
 
 def _live(engine, args):
@@ -210,8 +226,7 @@ def _welcome(args):
         print("stopped" if live.stop_welcome() else "the welcome page was not running")
         return 0
     link = live.welcome_url(live.start_welcome())
-    if sys.platform == "darwin":
-        subprocess.run(["open", link], check=False, capture_output=True)
+    system.open_page(link)
     print(f"The welcome page is open: {link}")
     return 0
 
@@ -220,8 +235,7 @@ def _taste(args):
     if args.action is None:
         from . import live
         link = live.welcome_url(live.start_welcome()) + "taste"
-        if sys.platform == "darwin":
-            subprocess.run(["open", link], check=False, capture_output=True)
+        system.open_page(link)
         print(f"Your taste is open: {link}")
         return 0
     engine = Engine()
@@ -238,7 +252,8 @@ def _taste(args):
         print("proposed; the owner confirms it with `gately taste confirm <n>`" if added else "already known")
         return 0
     if args.action == "add":
-        answer, _ = engine._ask(f"Add this {args.kind} to your design taste?", args.text + (f"\nRef: {args.ref}" if args.ref else ""))
+        answer, _ = engine._ask(f"Add this {args.kind} to your design taste?", args.text + (f"\nRef: {args.ref}" if args.ref else ""),
+                                confirm_label="Add to my taste")
         if answer != "approve":
             print("not added")
             return 0
@@ -248,21 +263,34 @@ def _taste(args):
         pending = taste.proposed()
         chosen = [pending[n - 1]["text"] for n in args.numbers if 1 <= n <= len(pending)]
         answer, _ = engine._ask(f"{'Confirm' if args.action == 'confirm' else 'Drop'} these taste entries?",
-                                "\n".join(f"- {c}" for c in chosen) or "(none)")
+                                "\n".join(f"- {c}" for c in chosen) or "(none)",
+                                confirm_label="Keep them" if args.action == "confirm" else "Drop them")
         if answer != "approve":
             print("nothing changed")
             return 0
         moved = taste.confirm(args.numbers, drop=args.action == "drop")
         print(f"{len(moved)} entr{'y' if len(moved) == 1 else 'ies'} {'confirmed' if args.action == 'confirm' else 'dropped'}")
         return 0
-    answer, _ = engine._ask("Remove this taste entry?", f"{args.kind} number {args.number}")
+    answer, _ = engine._ask("Remove this taste entry?", f"{args.kind} number {args.number}", confirm_label="Remove")
     if answer == "approve":
         print("removed: " + taste.remove(args.kind, args.number)["text"])
     return 0
 
 
 def main(argv=None):
-    args = build_parser().parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):  # a Windows pipe writes cp1252, and -I ignores PYTHONIOENCODING
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8", errors="replace")
+    argv = sys.argv[1:] if argv is None else list(argv)
+    if argv[:1] == ["python"]:  # before argparse, so options such as -c reach Python unchanged
+        return subprocess.run([sys.executable, "-X", f"pycache_prefix={home() / 'pycache'}", *argv[1:]]).returncode
+    parser = build_parser()
+    if argv and not argv[0].startswith("-") and argv[0] not in COMMANDS:
+        close = difflib.get_close_matches(argv[0], [c for c in COMMANDS if not c.startswith("_") and c != "app"], n=1)
+        print(f"gately: there is no command {argv[0]!r}." + (f" Did you mean gately {close[0]}?" if close else "") +
+              " Type gately --help to see the commands.", file=sys.stderr)
+        return 2
+    args = parser.parse_args(argv)
     try:
         return run(args)
     except GatelyError as error:
@@ -279,6 +307,17 @@ def run(args):
         problems = install.doctor()
         print("\n".join(problems) if problems else "gately looks fine")
         return 1 if any(p.startswith("problem") for p in problems) else 0
+    if cmd == "app" and args.action == "page":
+        print(json.dumps({"url": app.page(args.name)}))
+        return 0
+    if cmd == "app":
+        stop = threading.Event()  # the app starts this with a pipe; its end means the app is gone
+        threading.Thread(target=lambda: (sys.stdin.read(), stop.set()), daemon=True).start()
+        app.watch(stop=stop)
+        return 0
+    if cmd == "setup" and args.app:
+        print(json.dumps(install.setup_app(sys.stdin.read())))
+        return 0
     if cmd == "setup":
         print(install.setup())
         return 0
@@ -289,8 +328,8 @@ def run(args):
         path = dashboard.write()
         print(path)
         wants = args.open if cmd == "dashboard" else not args.no_open
-        if wants and sys.platform == "darwin":
-            subprocess.run(["open", str(path)], check=False)
+        if wants:
+            system.open_page(str(path))
         return 0
     if cmd == "taste":
         return _taste(args)
@@ -300,8 +339,7 @@ def run(args):
         from . import guides
         path = guides.write()
         print(path)
-        if sys.platform == "darwin":
-            subprocess.run(["open", str(path)], check=False, capture_output=True)
+        system.open_page(str(path))
         return 0
     if cmd == "practice":
         from . import practice
@@ -342,8 +380,11 @@ def run(args):
     if cmd == "list":
         rows = []
         if args.all:
-            for state in dashboard.collect():
-                rows.append(state)
+            damaged = []
+            rows = dashboard.collect(damaged)
+            rows += [{"id": rid, "status": "damaged", "workflow": {"name": "-"}, "project_name": project,
+                      "request": f"gately cannot read this run; the owner can close it: gately abort {rid}"}
+                     for project, rid in damaged]
         else:
             rows = engine.runs()
         for s in rows:
@@ -379,7 +420,7 @@ def run(args):
         elif args.action == "add":
             print(engine.add_lesson(args.text, args.area, args.everywhere))
         else:
-            answer, _ = engine._ask("Remove this lesson?", f"Lesson {args.number} in {args.area}")
+            answer, _ = engine._ask("Remove this lesson?", f"Lesson {args.number} in {args.area}", confirm_label="Remove")
             if answer == "approve":
                 print("removed: " + lessons.remove(engine.project, args.number, args.area, args.everywhere))
             else:
@@ -406,7 +447,8 @@ def run(args):
     if cmd == "run-checks":
         run_, results, outcome = engine.run_checks(args.run)
         for r in results:
-            print(f"{r['id']}: {r['status']} (exit {r['exit']}, {r['seconds']} s) {r.get('note', '')}".rstrip())
+            cut = f"(only the start and the end of its output were kept: {r['output_bytes']:,} bytes)" if r.get("output_cut") else ""
+            print(f"{r['id']}: {r['status']} (exit {r['exit']}, {r['seconds']} s) {r.get('note', '')} {cut}".rstrip())
         print(f"{outcome}\n" + _status_text(engine, run_.state).split("\n")[-1])
         return 0 if all(r["status"] == "pass" or not r["required"] for r in results) else 1
     if cmd == "fork":
@@ -426,5 +468,5 @@ def run(args):
         "abort": lambda: engine.abort(args.run),
     }
     run_, outcome = handlers[cmd]()
-    print(f"{outcome}\n" + _status_text(engine, run_.state).split("\n")[-1])
+    print(outcome + ("\n" + _status_text(engine, run_.state).split("\n")[-1] if run_.state else ""))
     return 0

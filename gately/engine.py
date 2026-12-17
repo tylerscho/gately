@@ -1,8 +1,8 @@
 """The run state machine: start, submit, fail, run checks, approve, send back, skip, escalate, abort, check."""
 import hashlib
 import json
-import os
 import re
+import secrets
 import shlex
 import shutil
 import subprocess
@@ -11,8 +11,9 @@ import time
 from contextlib import contextmanager
 from pathlib import Path
 
-from . import GatelyError, artifacts, checks, dashboard, designlint, gates, gitscope, identity, lessons, live, notes, review, taste, workflows
-from .store import Project, Run, atomic_write, locked, now
+from . import GatelyError, app, artifacts, checks, dashboard, designlint, gates, gitscope, identity, lessons, live, notes, review, system, taste, workflows
+from .store import Damaged, Project, Run, atomic_write, locked, now, read_state
+from .store import home as store_home, missing as store_missing
 
 OPEN = ("active", "waiting", "stopped")
 CATCH_KINDS = (
@@ -32,11 +33,30 @@ def catch_kind(message):
     return "other"
 
 
+CHECK_LIMIT = 1500  # a command longer than this would not fit in the approval window with its project line
+
 ASK_FILE = "ask.json"
 ASK_RESULT = "ask-result.json"
 AGAIN = {"not confirmed": "the owner did not confirm (they cancelled, or want to decide again on the page). Tell them, "
                           "and when they are ready run gately ask {rid} again.",
          "no decision": "no decision came in time. Tell the owner, and when they are ready run gately ask {rid} again."}
+
+
+def _listed(found):
+    return "".join(f"\n- {_cut(n['text'], 80)}" for n in found[:5]) + ("\n- ..." if len(found) > 5 else "")
+
+
+def _count(n, word):
+    return f"{n} {word}{'' if n == 1 else 's'}"
+
+
+def _cut(text, limit):
+    """Text cut at a word, with an ellipsis, never mid-word."""
+    text = " ".join(str(text).split())
+    if len(text) <= limit:
+        return text
+    cut = text[:limit].rsplit(" ", 1)[0] if " " in text[:limit] else text[:limit]
+    return cut.rstrip(" ,;:.-") + "…"
 
 
 def _read_json(path):
@@ -48,13 +68,18 @@ def _read_json(path):
 
 
 def _alive(pid):
-    if not isinstance(pid, int) or pid <= 0:
-        return False
-    try:
-        os.kill(pid, 0)
-    except OSError:
-        return False
-    return True
+    return system.alive(pid)
+
+
+ASK_SECONDS = 2 * 3600  # longer than any ask can wait (the page waits an hour, then the window)
+
+
+def _asking(marker):
+    """The ask's background process is still at work. After a restart its id can belong to another program, so an
+    ask older than any ask can be counts as gone."""
+    started = marker.get("started_ts")
+    fresh = not isinstance(started, (int, float)) or time.time() - started < ASK_SECONDS
+    return fresh and _alive(marker.get("pid"))
 
 
 class Engine:
@@ -68,28 +93,57 @@ class Engine:
         return gates.confirm(title, text, allow_sendback, self.confirmer, ask_reason=ask_reason,
                              confirm_label=confirm_label)
 
-    def _pick(self, run_id):
+    def _pick(self, run_id, latest=False):
+        """The run a command means: the one named, else the project's one open run (else, with latest, its newest)."""
         if run_id:
             return run_id
-        open_runs = []
+        states, broken = [], []
         for rid in self.project.run_ids():
-            state = json.loads((self.project.runs_dir / rid / "state.json").read_text(encoding="utf-8"))
-            if state.get("status") in OPEN:
-                open_runs.append(rid)
-        if not open_runs:
-            raise GatelyError("no open run in this project; start one with `gately start <workflow> \"<request>\"`")
+            try:
+                states.append(read_state(self.project.runs_dir / rid / "state.json"))
+            except Damaged as error:
+                broken.append(str(error))
+        open_runs = [st for st in states if st["status"] in OPEN]
         if len(open_runs) > 1:
-            raise GatelyError("several open runs; name one: " + ", ".join(open_runs))
-        return open_runs[0]
+            raise GatelyError("several runs are open in this project; name one, for example `gately status <id>`:\n" +
+                              "\n".join(f"  {st['id']}  {st['status']}  {st.get('request', '')[:60]}" for st in open_runs))
+        if open_runs:
+            return open_runs[0]["id"]
+        newest = max(states, key=lambda st: st.get("created_at") or "", default=None)
+        if latest and newest:
+            return newest["id"]
+        raise GatelyError(self._no_open_run(newest, broken))
+
+    def _no_open_run(self, newest, broken):
+        """Why there is no run to work on here, and where the open runs are, so no one starts a second run by mistake."""
+        lines = [f"no open run in this project ({self.project.root})."]
+        if newest:
+            lines.append(f"Its latest run, {newest['id']}, is {newest['status']}: see it with `gately status {newest['id']}`.")
+        elsewhere = []
+        for path in (store_home() / "projects").glob("*/runs/*/state.json"):
+            try:
+                st = read_state(path)
+            except Damaged:
+                continue
+            if st["status"] in OPEN and path.parent.parent.parent.name != self.project.id:
+                elsewhere.append(st)
+        for st in sorted(elsewhere, key=lambda x: x.get("created_at") or "", reverse=True)[:5]:
+            lines.append(f"Run {st['id']} is open in {st.get('worktree')}: run gately from that folder.")
+        lines += broken
+        lines.append("Assistant: do not start a new run without asking the owner first.")
+        return "\n".join(lines)
 
     @contextmanager
     def _run(self, run_id=None, command=""):
         run = Run(self.project, self._pick(run_id))
         if not run.exists():
-            raise GatelyError(f"no run {run.id} in project {self.project.name}")
+            raise store_missing(self.project, run.id)
         with locked(run.dir):
             run.load(repair=True)
+            checks.stop(run.dir)  # a check left running by a gately that was killed
             try:
+                if command not in ("abort", "sendback"):
+                    self._refuse_forged(run)
                 yield run
             except GatelyError as error:
                 self._log_catch(run, command, str(error))
@@ -239,10 +293,15 @@ class Engine:
         if not 3 <= len(request) <= 4000:
             raise GatelyError("describe the request in 3 to 4,000 characters")
         wf = workflows.load(workflow_name, self.project.root)
-        if any(s.get("implements") for s in wf["steps"]) and not self.project.is_git:
-            raise GatelyError("this workflow changes code, so the project must be a git repository; "
-                            "use plan-only here, or run `git init` first")
         self.project.ensure()
+        already = [st for st in self.runs() if st["status"] in OPEN]
+        if already:
+            listing = "\n".join(f"- {st['id']}: {st['request'][:100]}" for st in already[:5])
+            answer, _ = self._ask("Start another run?", f"{self.project.name} already has an open run:\n{listing}\n\n"
+                                  f"Start a new run as well, for: {request[:300]}", confirm_label="Start another run")
+            if answer != "approve":
+                raise GatelyError(f"not started: this project already has an open run ({already[0]['id']}), and the "
+                                  "owner did not agree to another. Carry on with that run, or ask the owner")
         with locked(self.project.dir):
             run = Run(self.project, self.project.new_run_id(request))
             state = {
@@ -250,7 +309,8 @@ class Engine:
                 "worktree": str(self.project.root), "request": request, "area": area, "workflow": wf,
                 "status": "active", "index": 0,
                 "steps": {s["id"]: {"status": "pending", "failures": 0} for s in wf["steps"]},
-                "baseline": gitscope.baseline(self.project.root, self.project.is_git),
+                "baseline": gitscope.baseline(self.project.root, self.project.is_git,
+                                              track=any(s.get("implements") for s in wf["steps"])),
                 "criteria": {}, "plan": None, "plan_hash": None, "plan_approved_hash": None, "candidate": None,
                 "checks": [], "approvals": [], "sendbacks": [], "created_at": now(), "finished_at": None,
             }
@@ -376,6 +436,7 @@ class Engine:
             return run, self._fail_step(run, reason)
 
     def run_checks(self, run_id=None):
+        # The run is locked only before and after the checks, not while they run: the owner can still abort or check.
         with self._run(run_id, "run-checks") as run:
             step = self._step(run)
             if run.state["status"] != "active" or step["type"] != "script":
@@ -402,18 +463,25 @@ class Engine:
             if problems:
                 raise GatelyError("files changed since the implement step: " + "; ".join(problems) +
                                 f". Undo them, or run `gately fail {run.id} --reason ...` to go back")
-            changed = self._changed(run) if run.state["baseline"].get("git") else []
+            if not checks.begin(run.dir, sum(c.get("timeout", 900) for c in todo) + 120):
+                raise GatelyError("no checks to run now: another gately command is running them. Wait for it to finish")
+            head = run.state["events_head"]
+        try:
+            changed = self._changed(run) if gitscope.tracks(run.state["baseline"]) else []
             before, _ = gitscope.fingerprint(self.project.root, changed)
             results = []
             for check in todo:
+                if not checks.running(run.dir):
+                    break  # the owner aborted the run
                 argv = artifacts.resolve_argv(check, approved)
                 seq = len(run.state["checks"]) + len(results) + 1
                 log = run.evidence / f"{seq:03d}-{check['id']}.log"
                 if "builtin" in check:
                     result = self._builtin(check, changed, log)
                 else:
-                    result = checks.run_one(self.project.root, check["id"], argv, check.get("timeout", 900), log)
-                after_changed = self._changed(run) if run.state["baseline"].get("git") else []
+                    result = checks.run_one(self.project.root, check["id"], argv, check.get("timeout", 900), log,
+                                            run_dir=run.dir)
+                after_changed = self._changed(run) if gitscope.tracks(run.state["baseline"]) else []
                 after, _ = gitscope.fingerprint(self.project.root, after_changed)
                 if after != before:
                     result["status"] = "fail"
@@ -422,6 +490,12 @@ class Engine:
                               regression=bool(check.get("regression")))
                 result["log"] = str(Path(result["log"]).relative_to(run.dir))
                 results.append(result)
+        finally:
+            checks.finish(run.dir)
+        with self._run(run.id, "run-checks") as run:
+            if run.state["events_head"] != head or len(results) < len(todo):
+                raise GatelyError("the run changed while its checks ran (it was stopped, sent back or aborted), so "
+                                  "their results are not kept. " + self.next_action(run.state))
             run.state["checks"].extend(results)
             run.event("checks", step=step["id"], fingerprint=before,
                       results=[{k: r[k] for k in ("id", "status", "exit", "seconds", "output_sha256")} for r in results])
@@ -460,27 +534,29 @@ class Engine:
         a dict with an error, or None when there is no page to decide on (the dialog is used instead)."""
         run = Run(self.project, self._pick(run_id))
         run.load()
+        self._refuse_forged(run, "approve")
         step = self._step(run)
         if run.state["status"] != "waiting" or not step or step["type"] != "gate":
             return None
-        page = self._review_page(run, step, self._gate_summary(run, step))
+        page_id = secrets.token_hex(8)  # only a decision sent from this page, shown now, is taken
+        page = self._review_page(run, step, self._gate_summary(run, step), page_id=page_id)
         if page is None:
             return None
         if self.browser is not None:
             return self.browser(run, step, page)
         data = live.start(run.dir)
-        link = live.url(data) + "files/" + Path(page).relative_to(run.artifacts).as_posix()
-        marker = _read_json(run.dir / ASK_FILE)
-        if marker:  # opened by `gately ask`: keep the link, so a closed tab can be opened again
-            marker["link"] = link
-            atomic_write(run.dir / ASK_FILE, json.dumps(marker))
-        self._open_url(link)
-        sys.stderr.write(f"\nWaiting for your decision in the browser (up to an hour):\n{link}\n")
-        entry = live.wait_decision(run.dir, 3600)
-        live.stop(run.dir)
+        live.expect(run.dir, step["id"], page_id)  # before the page opens: any other page's click is refused
+        try:
+            link = live.url(data) + "files/" + Path(page).relative_to(run.artifacts).as_posix()
+            self._show(run.dir, link)
+            sys.stderr.write(f"\nWaiting for your decision in the browser (up to an hour):\n{link}\n")
+            entry = live.wait_decision(run.dir, 3600, step["id"], page_id)
+        finally:  # interrupted or failed: this page's clicks must not be taken in and then left
+            live.done_expecting(run.dir, page_id)
         if entry is None:
+            live.stop(run.dir)
             return {"error": "no decision came from the browser within an hour; run gately approve again"}
-        return entry
+        return entry  # the server stays, so the page can say when the decision is done; submit, abort or idle stop it
 
     # ------------------------------------------------------------ approvals the AI opens (the person still decides)
     def ask(self, run_id=None):
@@ -488,28 +564,37 @@ class Engine:
         and confirms in gately's window; the assistant follows with ask_wait."""
         run = Run(self.project, self._pick(run_id))
         run.load()
+        self._refuse_forged(run, "ask")
         step = self._step(run)
         stopped = run.state["status"] == "stopped" and step
         if not stopped and (run.state["status"] != "waiting" or not step or step["type"] != "gate"):
             raise GatelyError(self.next_action(run.state, prefix="nothing is waiting for the owner. "))
-        if not (sys.platform == "darwin" and shutil.which("osascript")):
+        if gates.method() == "none":
+            raise GatelyError(gates.NO_WINDOW)
+        if not gates.window_available():
             raise GatelyError(f"On this computer the owner approves in a Terminal: gately approve {run.id}")
         marker = run.dir / ASK_FILE
         current = _read_json(marker)
-        if current.get("step") == step["id"] and _alive(current.get("pid")) and not (run.dir / ASK_RESULT).is_file():
+        if current.get("step") == step["id"] and _asking(current) and not (run.dir / ASK_RESULT).is_file():
             link = current.get("link")
             if link:
-                self._open_url(link)
-            return run, (f"Already waiting for you in the browser at '{step['id']}'."
+                self._show(run.dir, link)
+            return run, (f"Already waiting for your decision at '{step['id']}'."
                          + (f" Opened the page again: {link}" if link else "")
                          + f"\nNext (assistant): gately ask {run.id} --wait --timeout 100")
         (run.dir / ASK_RESULT).unlink(missing_ok=True)
-        log = open(run.dir / "ask.log", "ab")
-        child = subprocess.Popen([sys.executable, "-I", "-B", str(live.MAIN), "_ask", f"--run={run.id}"],
-                                 cwd=str(self.project.root), stdin=subprocess.DEVNULL, stdout=log, stderr=log,
-                                 start_new_session=True)
-        atomic_write(marker, json.dumps({"pid": child.pid, "started_at": now(), "step": step["id"]}))
-        return run, ("Waiting for you in the browser: the approval page is opening. Read it, then press Approve or "
+        with open(run.dir / "ask.log", "ab") as log:  # the child keeps its own copy
+            child = subprocess.Popen([sys.executable, "-I", "-B", str(live.MAIN), "_ask", f"--run={run.id}"],
+                                     cwd=str(self.project.root), stdin=subprocess.DEVNULL, stdout=log, stderr=log,
+                                     **system.detached())
+        atomic_write(marker, json.dumps({"pid": child.pid, "started_at": now(), "started_ts": time.time(),
+                                         "step": step["id"]}))
+        if stopped:
+            return run, (f"Waiting for you in a gately window that is opening: allow one more round for '{step['id']}', "
+                         f"or press Cancel and stop the run with gately abort {run.id}.\n"
+                         f"Next (assistant): gately ask {run.id} --wait --timeout 100, until it says what they decided.")
+        where = ("the gately app: the approval window is" if app.running() else "the browser: the approval page is")
+        return run, (f"Waiting for you in {where} opening. Read it, then press Approve or "
                      "Send back there. Only you press Approve.\n"
                      f"Next (assistant): gately ask {run.id} --wait --timeout 100, until it says what they decided.")
 
@@ -528,7 +613,7 @@ class Engine:
                 return outcome, result.get("text", "")
             if not marker:
                 raise GatelyError("no approval is open for this run; run gately ask first")
-            if not _alive(marker.get("pid")):
+            if not _asking(marker):
                 return "no decision", AGAIN["no decision"].format(rid=rid)
             if time.monotonic() >= deadline:
                 return "waiting", "the owner has not decided yet; run gately ask --wait again"
@@ -544,6 +629,8 @@ class Engine:
             _, text = self.approve(run.id)
         except GatelyError as error:
             text = str(error)
+        except Exception as error:  # a window that could not start: the assistant still needs an answer
+            text = f"the approval window could not open ({error.__class__.__name__}: {str(error)[:200]})"
         after = Run(self.project, run.id)
         after.load()
         if (step_id and after.state["steps"].get(step_id, {}).get("status") == "done") or text.startswith("one more round"):
@@ -557,12 +644,25 @@ class Engine:
         atomic_write(run.dir / ASK_RESULT, json.dumps({"outcome": outcome, "text": text, "at": now(), "step": step_id}))
 
     def _open_url(self, link):
-        if sys.platform == "darwin" and shutil.which("open"):
-            subprocess.run(["open", link], check=False, capture_output=True)
+        system.open_page(link)
+
+    def _show(self, run_dir, link):
+        """Show the review page: the app opens it when it runs (it watches the marker), else the browser does."""
+        marker = _read_json(run_dir / ASK_FILE)
+        in_app = bool(marker) and bool(app.running())
+        if marker:  # opened by `gately ask`: keep the link, so a closed tab can be opened again
+            marker["link"] = link
+            marker.pop("opened", None)
+            if in_app:
+                marker["opened"] = time.time()
+            atomic_write(run_dir / ASK_FILE, json.dumps(marker))
+        if in_app:
+            return
+        self._open_url(link)
 
     def approve(self, run_id=None):
         decision = None
-        if self.browser is not None or (self.confirmer is None and sys.platform == "darwin" and shutil.which("osascript")):
+        if self.browser is not None or (self.confirmer is None and gates.window_available()):
             decision = self._browser_decision(run_id)
         with self._run(run_id, "approve") as run:
             state = run.state
@@ -571,11 +671,14 @@ class Engine:
                 record = state["steps"][step["id"]]
                 answer, _ = self._ask(f"Allow one more round for '{step['id']}'?",
                                       self._summary(run) + f"\n\nIt failed {record['failures']} times. "
-                                      f"Last reason: {record.get('last_failure')}")
+                                      f"Last reason: {record.get('last_failure')}\n\nOne more round: the assistant "
+                                      f"tries this step again. To stop the run instead, press Cancel, then type "
+                                      f"gately abort {run.id} in Terminal.", confirm_label="Allow one more round")
                 if answer != "approve":
                     return run, "not approved"
                 record["failures"] = step.get("max_failures", 2) - 1
-                state.setdefault("approvals", []).append({"step": step["id"], "kind": "extra-round", "at": now()})
+                state.setdefault("approvals", []).append({"step": step["id"], "kind": "extra-round", "at": now(),
+                                                         "via": gates.last_way})
                 run.event("approve", step=step["id"], kind="extra-round")
                 self._send_to(run, step.get("on_fail") or step["id"], "extra round approved by the owner", by="owner")
                 return run, "one more round allowed"
@@ -586,10 +689,20 @@ class Engine:
                     raise GatelyError("plan.json changed after it was submitted; send the run back to the plan step")
             if decision is not None and decision.get("error"):
                 return run, "not approved: " + decision["error"]
+            if decision is not None and (decision.get("review") or {}).get("step") != step["id"]:
+                return run, f"not approved: that choice was made on the page of another step. Decide on the page for '{step['id']}'"
+            # notes saved for this gate before the decision (gately review, then gately notes import) go along with it.
+            # Notes of a page choice whose confirm did not finish are set aside: the next page shows them again.
+            entered = state["steps"][step["id"]].get("started_ts") or 0
+            fresh = [n for n in notes.open_notes(run) if n.get("step") == step["id"] and n.get("imported_ts", 0) >= entered]
+            earlier = [n for n in fresh if not n.get("set_aside")]
+            aside = [n for n in fresh if n.get("set_aside")]
+            applied = set()
             if decision is not None:
                 answer, reason, got = decision["decision"], "", ""
                 rv = review.parse(run, decision["review"], "browser review")
                 wanted, learned, picked = review.apply(run, rv) if rv else ([], [], [])
+                applied = {n["round"] for n in wanted}
                 if rv:
                     run.event("review", step=step["id"], changes=len(wanted), loved=len(learned),
                               picked=[p["text"][:60] for p in picked], via="browser")
@@ -599,41 +712,45 @@ class Engine:
                 if page is not None:
                     self._open(page)
                 sys.stderr.write("\n" + self._gate_details(run, step) + (f"\nPage: {page}\n" if page else "\n"))
-                answer, reason = self._ask(step.get("title", "Approve"), self._dialog_text(summary, page is not None),
-                                           allow_sendback=True)
+                answer, reason = self._ask(step.get("title", "Approve"), self._dialog_text(summary, page is not None) + (
+                    f"\n\nNotes you saved before, which go along:{_listed(earlier + aside)}" if earlier + aside else ""),
+                    allow_sendback=True)
                 got = self._collect_notes(run, step)
                 rv, wanted, picked = self._collect_review(run, step)
+            if rv:  # a new choice from the page holds what the person kept of the set-aside notes
+                self._end_aside(run, step, aside)
+            else:
+                earlier += aside
+            listed = _listed(earlier)
             if step.get("picks"):
                 wanted = [n for n in wanted if n.get("section") != "direction"] if answer == "approve" else wanted
+            # counted as the page counts them: a change is an item marked Change; pins, notes and comments are notes
+            changes = sum(1 for it in (rv or {}).get("items", []) if it["decision"] == "change")
             if rv:
-                got += f"; your review read ({len(wanted)} change(s)" + (f", picked {picked[0]['text'][:30]}" if picked else "") + ")"
+                got += f"; your review read ({_count(changes, 'change')}, {_count(len(wanted) - changes, 'note')}" + (
+                    f", picked {_cut(picked[0]['text'], 30)}" if picked else "") + ")"
             if decision is not None:
                 what = run.state["request"][:80]
-                if answer == "sendback":
-                    n = len(wanted)
-                    text = (f"Send back \"{what}\" with {n} change{'s' if n != 1 else ''}?\n\nThe assistant gets every "
-                            "comment and note you left, with where you placed it.")
-                    ok, _ = self._ask("Confirm: send it back", text, confirm_label="Send back")
-                else:
-                    pick = f" with {picked[0]['text'][:60]}" if picked else ""
-                    extra = (f"\n\nYour {len(wanted)} comment{'s' if len(wanted) != 1 else ''} go along"
-                             + (" to the design step." if step.get("picks") else " and get made in the next steps."
-                                if self._builds_later(run, step) else
-                                " on record only: nothing after this step changes the code. Send back to have them made.")
-                             if wanted else "")
-                    ok, _ = self._ask("Confirm: approve", f"Approve \"{what}\"{pick} and continue?{extra}",
-                                      confirm_label="Approve")
+                at = f"Step: {_cut(step.get('title') or step['id'], 80)}\n\n"  # which step the choice is for
+                saved = f"\n\nNotes you saved before, which go along:{listed}" if earlier else ""
+                ok = "cancel"
+                try:
+                    ok = self._confirm(answer, what, at, saved, wanted, changes, earlier, picked, run, step)
+                finally:  # cancelled, failed or interrupted: the notes are set aside for the next page, not lost
+                    if ok != "approve" and applied:
+                        self._set_aside(run, step, applied, decision["review"])
                 if ok != "approve":
                     return run, "not confirmed; decide again on the page and run gately approve again" + got
             if answer == "approve" and wanted and decision is None:
                 again, _ = self._ask("Send your changes back instead?",
-                                     f"Your review asks for {len(wanted)} change(s). Approve anyway, or send it back so "
-                                     "they get made?", allow_sendback=True)
+                                     f"Your review has {_count(changes, 'change')} and {_count(len(wanted) - changes, 'note')}. "
+                                     "Approve anyway, or send it back so they get made?", allow_sendback=True)
                 answer = "sendback" if again == "sendback" else again
             if answer == "approve" and step.get("picks") and not picked and not wanted:
                 return run, "not approved: pick a look on the page (or say what to take from each), press Approve my pick, then approve again" + got
             if answer == "cancel":
                 return run, "not approved (cancelled)" + got
+            (run.dir / f"set-aside-{step['id']}.json").unlink(missing_ok=True)  # the step's choice is made
             if answer == "sendback":
                 if not reason and not wanted and not notes.open_notes(run):
                     again, reason = self._ask("What should change?", "Type what to change, then press Send back.", ask_reason=True)
@@ -653,25 +770,63 @@ class Engine:
             if "plan" in step.get("show", []):
                 state["plan_approved_hash"] = state["plan_hash"]
                 hashes["plan"] = state["plan_hash"]
-            state.setdefault("approvals", []).append({"step": step["id"], "kind": "gate", "at": now(), "shown": hashes})
+            state.setdefault("approvals", []).append({"step": step["id"], "kind": "gate", "at": now(), "shown": hashes,
+                                                     "via": gates.last_way})
             state["steps"][step["id"]].update(status="done", finished_at=now())
             run.event("approve", step=step["id"], kind="gate", shown=hashes)
             saved_look = self._save_identity(run, step)
-            carry = (None if step.get("picks") or not self._builds_later(run, step)
-                     else next((w.get("round") for w in wanted if w.get("round")), None))
-            closed = notes.close_open(run, f"approved at {step['id']}", keep_round=carry)
+            carry = (set() if step.get("picks") or not self._builds_later(run, step)
+                     else {n.get("round") for n in wanted + earlier if n.get("round")})
+            closed = notes.close_open(run, f"approved at {step['id']}", keep_rounds=carry)
             if saved_look:
                 got += "; this project's look is saved"
-            if carry is not None:
-                got += f"; your {len(wanted)} note(s) go to the next steps to be made"
+            if carry:
+                total = len(wanted) + len(earlier)
+                got += f"; your {_count(total, 'note')} {'goes' if total == 1 else 'go'} to the next steps to be made"
             return run, (self._advance(run) or "approved") + got + (
                 f" ({closed} earlier note(s) closed)" if closed else "")
 
 
+    def _confirm(self, answer, what, at, saved, wanted, changes, earlier, picked, run, step):
+        """The window that confirms a choice made on the page. Returns the answer."""
+        if answer == "sendback":
+            text = (f"Send back \"{what}\" with {_count(changes, 'change')} and "
+                    f"{_count(len(wanted) - changes, 'note')}?\n\nThe assistant gets every change and note "
+                    "you left, with where you placed it." if wanted else
+                    f"Send back \"{what}\" with the {_count(len(earlier), 'note')} you saved before?" if earlier else
+                    f"Send back \"{what}\"?\n\nYou left no notes, so the next window asks what should change.")
+            ok, _ = self._ask("Confirm: send it back", at + text + saved, confirm_label="Send back")
+        else:
+            pick = f" with {_cut(picked[0]['text'], 60)}" if picked else ""
+            total = len(wanted) + len(earlier)
+            one = total == 1
+            extra = (f"\n\nYour {_count(total, 'note')} {'goes' if one else 'go'} along"
+                     + (" to the design step." if step.get("picks") else
+                        f" and {'is' if one else 'are'} made in the next steps." if self._builds_later(run, step) else
+                        " on record only: nothing after this step changes the code. Send back to have "
+                        f"{'it' if one else 'them'} made.") if total else "")
+            ok, _ = self._ask("Confirm: approve", at + f"Approve \"{what}\"{pick} and continue?{extra}{saved}",
+                              confirm_label="Approve")
+        return ok
+
+    def _set_aside(self, run, step, rounds, choice):
+        """A page choice whose confirm did not finish: keep its notes open but out of the count, and keep the choice so
+        the next page shows it again when that page has nothing stored (a new server has new browser storage)."""
+        notes.set_aside(run, rounds)
+        atomic_write(run.dir / f"set-aside-{step['id']}.json", json.dumps(review.restorable(choice)))
+
+    def _end_aside(self, run, step, aside):
+        """The next page choice is stored: it replaces the set-aside one."""
+        rounds = {n.get("round") for n in aside}
+        if rounds:
+            notes.close_open(run, "replaced by the next choice on the page",
+                             keep_rounds={n.get("round") for n in notes.open_notes(run)} - rounds)
+        (run.dir / f"set-aside-{step['id']}.json").unlink(missing_ok=True)
+
     def _open(self, path):
-        """On a Mac, open a page for a real person (never during tests)."""
-        if self.confirmer is None and sys.platform == "darwin" and shutil.which("open"):
-            subprocess.run(["open", str(path)], check=False, capture_output=True)
+        """Open a page for a real person (never during tests)."""
+        if self.confirmer is None:
+            system.open_page(str(path))
 
     def _save_identity(self, run, step):
         """When the design that carries a new project's look is approved, keep the look for the project."""
@@ -793,9 +948,14 @@ class Engine:
                 break
         return out
 
-    def _review_page(self, run, step, summary=None):
-        """The page a gate opens: three directions, the mockup, or the screenshots before and after."""
+    def _review_page(self, run, step, summary=None, look_only=False, page_id=None):
+        """The page a gate opens: three directions, the mockup, or the screenshots before and after. look_only: a page
+        opened by gately review, which can only save notes (the owner decides with gately ask)."""
         summary = self._page_items(run, step, summary or self._gate_summary(run, step))
+        summary["look_only"] = look_only
+        summary["page"] = page_id
+        # only a page that can decide shows a set-aside choice again: a look-only page's saved file would bring it twice
+        summary["restore"] = None if look_only else _read_json(run.dir / f"set-aside-{step['id']}.json") or None
         summary["builds_later"] = bool(step.get("picks")) or self._builds_later(run, step)
         if step.get("picks"):
             pages = []
@@ -804,12 +964,14 @@ class Engine:
                 rel = f"directions/{letter}.html"
                 if (run.artifacts / rel).is_file():
                     name = next((d["text"] for d in summary.get("directions", []) if d["text"].startswith(letter.upper() + ":")), letter.upper())
-                    pages.append((letter, name.split(":", 1)[-1].strip()[:60], rel))
+                    pages.append((letter, _cut(name.split(":", 1)[-1].strip(), 60), rel))
             if pages:
                 return review.build_directions(run, step["id"], pages, summary)
-        for item in step.get("show", []):
+        show = step.get("show", [])
+        for item in show:
             record = run.state["steps"].get(item, {})
-            if record.get("mockup") and (run.artifacts / record["mockup"]).is_file():
+            built = any(run.state["steps"].get(later, {}).get("screenshots") for later in show[show.index(item) + 1:])
+            if record.get("mockup") and (run.artifacts / record["mockup"]).is_file() and not built:
                 return review.build_mockup(run, step["id"], run.artifacts / record["mockup"], summary)
         groups = []
         for item in step.get("show", []):
@@ -826,7 +988,7 @@ class Engine:
         step = self._step(run)
         if not step or step["type"] != "gate":
             step = {"id": "review", "show": [s["id"] for s in run.state["workflow"]["steps"]]}
-        page = self._review_page(run, step, self._gate_summary(run, step))
+        page = self._review_page(run, step, self._gate_summary(run, step), look_only=True)
         if page is None:
             raise GatelyError("this run has no mockup or screenshots yet")
         self._open(page)
@@ -892,11 +1054,16 @@ class Engine:
     def import_notes(self, run_id, path=None):
         with self._run(run_id, "notes") as run:
             if path is None:
-                found = notes.find_saved(run.id)
+                found = sorted(notes.find_saved(run.id) + review.find_saved(run.id, ""), key=lambda f: f.stat().st_mtime)
                 if not found:
-                    raise GatelyError(f"no gately-notes-{run.id}*.json in {notes.downloads()}; pass --file")
+                    raise GatelyError(f"no notes for run {run.id} in {notes.downloads()} (gately-review-{run.id}-....json "
+                                      "or gately-notes-...); pass --file")
                 path = found[-1]
-            imported, learned = notes.import_file(run, path)
+            if Path(path).name.startswith("gately-review-") or _read_json(path).get("gately_review") == 1:
+                rv = review.read(run, path)  # what gately review's page saves
+                imported, learned, _ = review.apply(run, rv) if rv else ([], [], [])
+            else:
+                imported, learned = notes.import_file(run, path)
             run.event("notes", step=self._step(run)["id"] if self._step(run) else None, count=len(imported),
                       learned=len(learned), file=Path(path).name)
             return run, imported, learned
@@ -913,9 +1080,16 @@ class Engine:
             if run.state["status"] not in OPEN:
                 raise GatelyError(f"run is {run.state['status']}")
             target = self._index_of(run, to)
-            answer, typed = self._ask(f"Send run {run.id} back to '{to}'?", self._summary(run) + f"\n\nReason: {reason}")
+            if target > run.state["index"]:
+                raise GatelyError("you can only send a run back to this step or an earlier one")
+            aside = [n for n in notes.open_notes(run) if n.get("set_aside")]
+            answer, typed = self._ask(f"Send it back to '{to}'?", self._summary(run) + f"\n\nReason: {reason}" + (
+                f"\n\nNotes from a choice you did not confirm, which go along:{_listed(aside)}" if aside else ""),
+                confirm_label="Send back")
             if answer != "approve":
                 return run, "not sent back"
+            for old in run.dir.glob("set-aside-*.json"):  # the reworked step gets a fresh page
+                old.unlink(missing_ok=True)
             self._send_to(run, run.state["workflow"]["steps"][target]["id"], reason, by="owner")
             return run, f"sent back to {to}"
 
@@ -932,6 +1106,9 @@ class Engine:
             return run, self._advance(run) or f"{step['id']} skipped"
 
     def escalate(self, run_id, reason):
+        reason = " ".join((reason or "").split())
+        if len(reason) < 8:
+            raise GatelyError("say why the change is bigger than small, in a sentence")
         with self._run(run_id, "escalate") as run:
             if run.state["workflow"]["name"] != "small" or run.state["status"] != "active":
                 raise GatelyError("only an open small run can be escalated")
@@ -945,15 +1122,58 @@ class Engine:
             return run, "now a standard run"
 
     def abort(self, run_id=None):
-        with self._run(run_id, "abort") as run:
-            if run.state["status"] not in OPEN:
-                raise GatelyError(f"run is already {run.state['status']}")
-            answer, _ = self._ask(f"Abort run {run.id}?", self._summary(run) + "\n\nFiles stay as they are.")
+        try:
+            with self._run(run_id, "abort") as run:
+                if run.state["status"] not in OPEN:
+                    raise GatelyError(f"run is already {run.state['status']}")
+                answer, _ = self._ask("Stop this run?", self._summary(run) + "\n\nYour files stay as they are.",
+                                      confirm_label="Stop this run")
+                if answer != "approve":
+                    return run, "not aborted"
+                run.state.update(status="aborted", finished_at=now())
+                run.event("abort")
+                self._end_waits(run.dir)
+                return run, "aborted"
+        except Damaged:
+            return self._close_damaged(Run(self.project, run_id or self._pick(None)))
+
+    def _end_waits(self, run_dir):
+        """Nothing of a closed run keeps waiting: its approval (window, page and the app's list), its live page and
+        its checks."""
+        marker = _read_json(run_dir / ASK_FILE)
+        if marker and _asking(marker):
+            system.terminate(marker["pid"])
+        (run_dir / ASK_FILE).unlink(missing_ok=True)
+        live.stop(run_dir)
+        checks.stop(run_dir, any_gately=True)
+
+    def close_practice_runs(self):
+        """The practice folder was just reset, so earlier practice runs in it cannot go on: close them."""
+        closed = []
+        for st in self.runs():
+            if st["status"] in OPEN and st["workflow"]["name"] == "practice":
+                with self._run(st["id"], "abort") as run:
+                    run.state.update(status="aborted", finished_at=now())
+                    run.event("abort", reason="a new practice run started")
+                    self._end_waits(run.dir)
+                closed.append(st["id"])
+        return closed
+
+    def _close_damaged(self, run):
+        with locked(run.dir):
+            answer, _ = self._ask("Stop this damaged run?", f"gately cannot read run {run.id} in {self.project.name}: "
+                                  "its files are damaged.\n\nStopping it moves its state and event files "
+                                  "aside, so gately's other commands work again. Your project's files stay as they are.",
+                                  confirm_label="Stop this run")
             if answer != "approve":
                 return run, "not aborted"
-            run.state.update(status="aborted", finished_at=now())
-            run.event("abort")
-            return run, "aborted"
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            for path in (run.state_path, run.events_path):
+                if path.exists():
+                    path.replace(path.with_name(f"{path.name}.damaged-{stamp}"))
+            self._end_waits(run.dir)
+        self.refresh()
+        return run, f"aborted; the damaged files are kept in {run.dir}"
 
     def _deliver(self, run):
         problems = self._verify(run, final=True)
@@ -965,8 +1185,57 @@ class Engine:
         run.event("delivered")
         return "delivered"
 
+    def _refuse_forged(self, run, command=None):
+        """command: log the refusal here (outside _run, which logs its own)."""
+        forged = self._forged(run)
+        if forged:
+            message = ("this run's state does not match its event log (" + "; ".join(forged) + "). Someone may have "
+                       f"edited state.json, so gately will not go on. Run `gately check {run.id}`; the owner can stop "
+                       f"the run with `gately abort {run.id}`")
+            if command:
+                self._log_catch(run, command, message)
+            raise GatelyError(message)
+
+    @staticmethod
+    def _forged(run):
+        """What the state claims that the event log does not show: a gate passed, a plan approved, a step reached or a
+        delivery with no event for it. Such a state was edited by hand, so nothing it allows may run."""
+        state, events = run.state, run.events()
+        steps = state["workflow"]["steps"]
+        entered, approved, skipped, plan_ok = {}, {}, {}, None
+        for e in events:
+            sid, action = e.get("step"), e.get("action")
+            if action == "enter":
+                entered[sid] = e.get("seq", 0)
+            elif action == "approve" and e.get("kind") != "extra-round":
+                approved[sid] = e.get("seq", 0)
+                if "plan" in (e.get("shown") or {}):
+                    plan_ok = e["shown"]["plan"]
+            elif action == "skip":
+                skipped[sid] = e.get("seq", 0)
+        forked = any(e.get("action") == "fork" for e in events)
+        fork_at = next((i for i, st in enumerate(steps) if st.get("picks")), -1) if forked else -1
+        problems = []
+        passed = steps if state["status"] == "delivered" else steps[:state["index"]]
+        for i, step in enumerate(passed):
+            sid = step["id"]
+            if step["type"] != "gate" or (sid not in entered and i <= fork_at):  # a fork's gates passed in its source
+                continue
+            status = (state["steps"].get(sid) or {}).get("status")
+            seen = approved if status == "done" else skipped if status == "skipped" else {}
+            if seen.get(sid, 0) <= entered.get(sid, 0) or sid not in entered:
+                problems.append(f"the owner's decision at '{sid}' is not in the event log")
+        if state.get("plan_approved_hash") and state["plan_approved_hash"] != plan_ok:
+            problems.append("the plan is marked approved, but no approval of this plan is in the event log")
+        if state["status"] == "delivered" and not any(e.get("action") == "delivered" for e in events):
+            problems.append("the run is marked delivered, but the event log does not say so")
+        last_enter = max(entered, key=entered.get) if entered else None
+        if last_enter is not None and 0 <= state["index"] < len(steps) and steps[state["index"]]["id"] != last_enter:
+            problems.append("the run's current step is not the one the event log shows")
+        return problems
+
     def _verify(self, run, final=False):
-        problems = list(run.verify_chain())
+        problems = list(run.verify_chain()) + self._forged(run)
         for i, step in enumerate(run.state["workflow"]["steps"]):
             record = run.state["steps"][step["id"]]
             if record.get("status") == "done" and record.get("report_hash"):
@@ -990,12 +1259,19 @@ class Engine:
         return problems
 
     def check(self, run_id=None):
-        run = Run(self.project, self._pick(run_id))
+        run = Run(self.project, self._pick(run_id, latest=True))
+        if not run.exists():
+            raise store_missing(self.project, run.id)
         with locked(run.dir):
-            run.state = json.loads(run.state_path.read_text(encoding="utf-8"))
+            try:
+                run.state = read_state(run.state_path)
+                run.events()
+            except Damaged as error:
+                return run, [str(error)]
+            checks.stop(run.dir)
             problems = self._verify(run)
             plan = run.state.get("plan")
-            if plan and run.state["baseline"].get("git") and run.state["status"] in OPEN and Path(
+            if plan and gitscope.tracks(run.state["baseline"]) and run.state["status"] in OPEN and Path(
                     run.state["worktree"]) == self.project.root:
                 outside = [p for p in self._changed(run) if not gitscope.matches(p, plan["allowed_paths"])]
                 if outside:
@@ -1004,15 +1280,18 @@ class Engine:
 
     # ------------------------------------------------------------------ reading
     def status(self, run_id=None):
-        run = Run(self.project, self._pick(run_id))
+        run = Run(self.project, self._pick(run_id, latest=True))
         run.load()
         return run
 
     def runs(self):
         out = []
         for rid in self.project.run_ids():
-            state = json.loads((self.project.runs_dir / rid / "state.json").read_text(encoding="utf-8"))
-            out.append(state)
+            try:
+                out.append(read_state(self.project.runs_dir / rid / "state.json"))
+            except Damaged:
+                out.append({"id": rid, "status": "damaged", "workflow": {"name": "-"}, "project_name": self.project.name,
+                            "request": f"gately cannot read this run; the owner can close it: gately abort {rid}"})
         return out
 
     def _summary(self, run):
@@ -1095,7 +1374,7 @@ class Engine:
                 for letter in ("A", "B", "C"):
                     body = " ".join(found.get(f"Direction {letter}", "").split())
                     if body:
-                        page["directions"].append({"text": f"{letter}: {body[:140]}", "tag": ""})
+                        page["directions"].append({"text": f"{letter}: {_cut(body, 140)}", "tag": ""})
                 if found.get("Recommendation"):
                     page["goal"] = "Recommended: " + " ".join(found["Recommendation"].split())[:240]
         page["clash_count"] = len(ch["clash"])
@@ -1135,7 +1414,7 @@ class Engine:
         lines += [f"- {f}" for f in facts]
         lines.append("")
         if has_page:
-            lines.append("It is open in your browser: everything starts as Keep, so mark only what should change, then "
+            lines.append("The review page is open: everything starts as Keep, so mark only what should change, then "
                          "press Send back or Approve at the bottom.")
             lines.append("Then choose the same here. Send back makes the changes you marked; Approve moves on.")
         else:
@@ -1214,10 +1493,14 @@ class Engine:
             raise GatelyError("a check name is a lowercase hyphenated word")
         if not argv:
             raise GatelyError("give the command after --, for example: gately checks add unit -- npm test")
+        command = shlex.join(argv)  # quoted, so ["sh", "-c", "a b"] and ["sh", "-c", "a", "b"] read differently
+        text = f"Project: {self.project.name} ({self.project.root})\ngately may run this whenever a run uses it:\n  {command}"
+        if len(command) > CHECK_LIMIT or len(text) > gates.DIALOG_LIMIT:
+            raise GatelyError(f"this command is {len(command):,} characters long; the approval window would cut it, so "
+                              "the owner could not read all of it. Put the command in a script in the project and add a "
+                              "check that runs the script")
         self.project.ensure()
-        answer, _ = self._ask(f"Approve the project check '{check_id}'?",
-                              f"Project: {self.project.name} ({self.project.root})\n"
-                              f"gately may run this whenever a run uses it:\n  {' '.join(argv)}")
+        answer, _ = self._ask(f"Add the check '{check_id}'?", text, confirm_label="Add this check")
         if answer != "approve":
             return "not added"
         with locked(self.project.dir):
@@ -1238,7 +1521,7 @@ class Engine:
     def add_lesson(self, rule, area, everywhere):
         self.project.ensure()
         where = "all projects" if everywhere else f"project {self.project.name}"
-        answer, _ = self._ask("Add this lesson?", f"For {where}, section {area}:\n  {rule}")
+        answer, _ = self._ask("Add this lesson?", f"For {where}, section {area}:\n  {rule}", confirm_label="Add this lesson")
         if answer != "approve":
             return "not added"
         path = lessons.add(self.project, rule, area, everywhere)

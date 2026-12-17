@@ -8,7 +8,7 @@ import os
 import shutil
 from pathlib import Path
 
-from . import GatelyError, gitscope
+from . import GatelyError, gitscope, system
 from .store import Project, Run
 from .workflows import DATA
 
@@ -17,6 +17,7 @@ REQUEST = ("Practice: fix the tip calculator so a $50 bill with a 20% tip totals
            "the page shows it.")
 FILES = {"tips.py": "tips.py", "build.py": "build.py", "check_tips.py": "check_tips.py", "README.md": "README.md",
          "index.html": "index.html", "gitignore": ".gitignore"}
+INIT = ("-c", "init.defaultBranch=main", "init", "-q")  # git before 2.28 has no init -b
 IDENTITY = ("-c", "user.name=gately", "-c", "user.email=gately@localhost.invalid", "-c", "commit.gpgsign=false")
 STATES = {"active": "running", "waiting": "waiting", "delivered": "delivered", "stopped": "stopped",
           "aborted": "aborted"}
@@ -27,19 +28,29 @@ def folder():
 
 
 def create():
-    """Make (or reset) the practice folder as a fresh git repository with the buggy sample."""
+    """Make (or reset) the practice folder with the buggy sample: a git repository when git works, a plain folder
+    otherwise (gately then keeps its own record of changed files)."""
     target = folder()
     if target.exists():
         if not (target / MARKER).is_file():
             raise GatelyError(f"{target} already exists and is not gately's practice folder; move it and try again")
-        shutil.rmtree(target)
-    target.mkdir(parents=True)
+        # Empty it but keep the folder and the marker: Windows cannot remove a folder a shell is working in, and a
+        # reset that fails halfway can then be tried again.
+        for child in target.iterdir():
+            if child.name == MARKER:
+                continue
+            if child.is_dir() and not child.is_symlink():
+                system.remove_tree(child)
+            else:
+                child.unlink()
+    target.mkdir(parents=True, exist_ok=True)
     for source, name in FILES.items():
         shutil.copyfile(DATA / "practice" / source, target / name)
     (target / MARKER).write_text("Made by gately for the practice run. gately may reset this folder.\n", encoding="utf-8")
-    gitscope.git(target, "init", "-q", "-b", "main")
-    gitscope.git(target, "add", "-A")
-    gitscope.git(target, *IDENTITY, "commit", "-q", "-m", "Practice project")
+    if gitscope.git_usable():
+        gitscope.git(target, *INIT)
+        gitscope.git(target, "add", "-A")
+        gitscope.git(target, *IDENTITY, "commit", "-q", "-m", "Practice project")
     return target
 
 
@@ -49,9 +60,12 @@ def start(make_engine=None):
     if make_engine is None:
         from .engine import Engine
         make_engine = Engine
-    run = make_engine(target).start("practice", REQUEST)
+    engine = make_engine(target)
+    closed = engine.close_practice_runs()  # they worked in the folder that was just reset
+    run = engine.start("practice", REQUEST)
     return run, (f"Started your practice run {run.id} in {target}.\n"
-                 f"Next: gately prompt {run.id} (run gately's commands from {target})")
+                 + (f"The earlier practice run ({', '.join(closed)}) is closed.\n" if closed else "")
+                 + f"Next: gately prompt {run.id} (run gately's commands from {target})")
 
 
 def _latest_run(project):

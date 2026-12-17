@@ -1,0 +1,32 @@
+{
+  "productName": "gately",
+  "version": "0.9.0",
+  "identifier": "io.github.tylerscho.gately",
+  "app": {
+    "windows": [],
+    "withGlobalTauri": false,
+    "security": {
+      "capabilities": []
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app", "dmg"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "resources": {
+      "resources/python/": "python/",
+      "resources/gately/": "gately/"
+    },
+    "macOS": {
+      "minimumSystemVersion": "11.0",
+      "hardenedRuntime": true
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "endpoints": ["https://github.com/tylerscho/gately/releases/latest/download/latest.json"],
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDcwNjc4OTFCQjAzMTlGM0IKUldRN256R3dHNGxuY05qclQyOHI4M0NGNGRzRXFkdkZvZDQzcVErRmt1enYzT1NTbEo5U1NWRXkK"
+    }
+  }
+}

@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+<!-- gately's app icon: the Arch gate in ink on an off-white face, in macOS proportions (824 px face, 100 px margin). -->
+<defs>
+<linearGradient id="face" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F7F7F4"/><stop offset="1" stop-color="#E4E4DF"/></linearGradient>
+<filter id="drop" x="-10%" y="-10%" width="120%" height="125%"><feDropShadow dx="0" dy="10" stdDeviation="12" flood-color="#000" flood-opacity=".22"/></filter>
+<filter id="soft" x="-50%" y="-200%" width="200%" height="500%"><feGaussianBlur stdDeviation="9"/></filter>
+</defs>
+<rect x="100" y="100" width="824" height="824" rx="185" fill="url(#face)" filter="url(#drop)"/>
+<g fill="#1B1D21" opacity=".18" filter="url(#soft)"><ellipse cx="372" cy="742" rx="72" ry="11"/><ellipse cx="652" cy="742" rx="72" ry="11"/></g>
+<path fill="#1B1D21" d="M238 318Q512 366 786 318L770 404Q512 446 254 404ZM330 300h84v437h-84zM610 300h84v437h-84z"/>
+</svg>

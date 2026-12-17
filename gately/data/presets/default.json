@@ -1,6 +1,6 @@
 {
   "name": "gately's default",
-  "about": "Clean and calm, with the usual AI looks avoided: no stock gradients, glassy panels, hype or exclamation marks.",
+  "about": "Plain and calm. gately's design check flags emoji, hype words, exclamation marks, gradient text and glass-like blurred panels.",
   "rules": {
     "monospace font": "fail",
     "monospace by default": "warn",

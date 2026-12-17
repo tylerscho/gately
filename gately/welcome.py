@@ -6,7 +6,7 @@ import os
 import re
 from pathlib import Path
 
-from . import VERSION, GatelyError, gitscope, profile, taste
+from . import VERSION, GatelyError, gitscope, practice, profile, taste
 from .store import atomic_write, home, now
 from .workflows import DATA
 
@@ -29,15 +29,17 @@ def slug(name):
 
 
 def make_project(name):
-    """A new, empty project the person asked for: a folder under ~/Projects with git and a first commit."""
+    """A new, empty project the person asked for: a folder under ~/Projects, with git and a first commit when git
+    works."""
     folder = projects_dir() / slug(name)
     if folder.exists() and any(folder.iterdir()):
         raise GatelyError("a folder with that name already has files in it")
     folder.mkdir(parents=True, exist_ok=True)
-    gitscope.git(folder, "init", "-q", "-b", "main")
     (folder / "README.md").write_text(f"# {' '.join(str(name).split())}\n", encoding="utf-8")
-    gitscope.git(folder, "add", "README.md")
-    gitscope.git(folder, *IDENTITY, "commit", "-q", "-m", f"Start {folder.name}")
+    if gitscope.git_usable():
+        gitscope.git(folder, *practice.INIT)
+        gitscope.git(folder, "add", "README.md")
+        gitscope.git(folder, *IDENTITY, "commit", "-q", "-m", f"Start {folder.name}")
     return folder
 
 

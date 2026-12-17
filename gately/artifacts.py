@@ -29,7 +29,10 @@ def read(path):
         raise GatelyError(f"missing {path.name}")
     if path.stat().st_size > MAX_REPORT:
         raise GatelyError(f"{path.name} is over 256 KB")
-    return path.read_text(encoding="utf-8")
+    try:
+        return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError:
+        raise GatelyError(f"{path.name} is not plain UTF-8 text; save it as UTF-8") from None
 
 
 def file_hash(path):
@@ -210,6 +213,8 @@ def validate_plan(path, criteria, approved_checks, small):
         plan = json.loads(read(path))
     except ValueError as error:
         raise GatelyError(f"plan.json is not valid JSON: {error}") from None
+    except RecursionError:
+        raise GatelyError("plan.json is nested too deeply") from None
     problems = []
 
     def need(condition, message):
@@ -239,13 +244,16 @@ def validate_plan(path, criteria, approved_checks, small):
             continue
         cid = check.get("id")
         need(isinstance(cid, str) and STEP_ID.fullmatch(cid) and cid not in ids, f"check id {cid!r} must be a unique lowercase hyphenated word")
+        if not isinstance(cid, str):
+            continue  # the rest of the messages name the check by its id
         ids.add(cid)
         extra = set(check) - {"id", "argv", "use", "builtin", "required", "criteria", "timeout", "regression"}
         need(not extra, f"check {cid}: unknown fields {', '.join(sorted(extra))}")
         has_argv, has_use, has_builtin = "argv" in check, "use" in check, "builtin" in check
         need(has_argv + has_use + has_builtin == 1, f"check {cid}: give exactly one of argv, use or builtin")
         if has_builtin:
-            need(check["builtin"] in BUILTINS, f"check {cid}: builtin must be one of {', '.join(BUILTINS)}")
+            need(isinstance(check["builtin"], str) and check["builtin"] in BUILTINS,
+                 f"check {cid}: builtin must be one of {', '.join(BUILTINS)}")
         if has_argv:
             argv = check["argv"]
             need(isinstance(argv, list) and argv and len(argv) <= 100 and all(
@@ -254,16 +262,17 @@ def validate_plan(path, criteria, approved_checks, small):
             need(not small, f"check {cid}: a small run can only use named project checks ('use'); "
                             "approve a command with `gately checks add`, or `gately escalate`")
         if has_use:
-            need(check["use"] in approved_checks, f"check {cid}: no approved project check named {check['use']!r} "
-                                                   "(the owner adds one with `gately checks add`)")
+            need(isinstance(check["use"], str) and check["use"] in approved_checks,
+                 f"check {cid}: no approved project check named {check['use']!r} "
+                 "(the owner adds one with `gately checks add`)")
         need(type(check.get("required", True)) is bool, f"check {cid}: required must be true or false")
         timeout = check.get("timeout", 900)
         need(type(timeout) is int and 1 <= timeout <= 3600, f"check {cid}: timeout must be 1 to 3600 seconds")
         refs = check.get("criteria", [])
-        need(isinstance(refs, list) and all(r in criteria for r in refs),
+        need(isinstance(refs, list) and all(isinstance(r, str) and r in criteria for r in refs),
              f"check {cid}: criteria must name acceptance criteria from the requirement ({', '.join(criteria) or 'none'})")
         if check.get("required", True) and isinstance(refs, list):
-            covered.update(r for r in refs if r in criteria)
+            covered.update(r for r in refs if isinstance(r, str) and r in criteria)
     missing = sorted(set(criteria) - covered)
     need(not missing, f"no required check covers {', '.join(missing)}")
     if problems:

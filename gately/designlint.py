@@ -28,15 +28,15 @@ VISIBLE_ATTR = re.compile(r'(?i)\b(?:title|alt|placeholder|aria-label|label)\s*=
 RULES = ("monospace font", "monospace by default", "em dash", "exclamation mark", "emoji", "hype word", "powered by AI",
          "AI look", "font not bundled")
 LEVELS = ("fail", "warn", "off")
-RULE_HELP = {"monospace font": "Code-style fonts in text people read.",
-             "monospace by default": "Parts that show in a code-style font unless they are restyled.",
-             "em dash": "The long dash in text people read.",
-             "exclamation mark": "Exclamation marks in text people read.",
-             "emoji": "Emoji in text, or used as icons.",
+RULE_HELP = {"monospace font": "Letters that look typed, with every character the same width, like code in a sentence.",
+             "monospace by default": "Parts that show in monospace, the typed look with every letter the same width, unless they are restyled, such as blocks of code shown on a page.",
+             "em dash": "The long dash in text people read. It joins two phrases, like a pause in a sentence.",
+             "exclamation mark": "Exclamation marks in text people read, such as Welcome back followed by a mark.",
+             "emoji": "Emoji in text, or used as icons, such as a rocket or sparkle picture.",
              "hype word": "Words like seamless, supercharge, unleash, effortless, magical, next-level, game-changing.",
              "powered by AI": "Lines like \"Powered by\" an AI provider in the interface.",
-             "AI look": "Gradient text, glassy blurred panels and purple gradients.",
-             "font not bundled": "A named web font the visitor's device will not have."}
+             "AI look": "Gradient text, glassy blurred panels and purple gradients, such as a title that fades from purple to blue.",
+             "font not bundled": "A named web font the visitor's device will not have. The page must carry the font file, or use a system font."}
 WARNINGS = [
     (re.compile(r"(?i)background-clip\s*:\s*text|-webkit-background-clip\s*:\s*text|bg-clip-text"), "gradient text"),
     (re.compile(r"(?i)backdrop-filter\s*:\s*blur|backdrop-blur"), "glassy blur panel"),

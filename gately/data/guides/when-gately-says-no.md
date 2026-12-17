@@ -16,4 +16,8 @@ and fixes it on its own. Here is what the common ones mean.
 Ask your AI: "What did gately refuse, and what are you doing about it?" It will explain in plain words.
 
 If you think something was changed behind gately's back, ask your AI to run `gately check`. It reports anything that
-was edited after gately recorded it.
+was edited after gately recorded it, including forged records.
+
+If gately says a run is damaged or lists several open runs, you stop a run yourself. In Terminal, in the project's
+folder, type `gately abort <id>` with the id gately shows, then press Stop this run in gately's window. Your files
+stay as they are.

@@ -22,8 +22,8 @@ Be as specific as you can about the result you want to see. You do not need to k
 
 Your AI works on its own most of the time. It comes back to you when:
 
-- **The plan is ready.** A page opens in your browser. This is the important moment: read "At a glance", change what
-  is wrong, then Approve.
+- **The plan is ready.** A page opens. This is the important moment: read the plan, change what is
+  wrong, then Approve.
 - **It cannot do a step properly.** It will tell you why and what it needs.
 - **There is a design to look at.** For anything people see, you will see the design before it is built.
 

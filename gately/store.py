@@ -3,13 +3,12 @@
 Runs live under GATELY_HOME (default ~/.gately), never inside the project, so every worktree of a repository and both
 assistants see the same runs, and removing a worktree loses nothing.
 """
-import errno
-import fcntl
 import hashlib
 import json
 import os
 import re
 import secrets
+import sys
 import tempfile
 import time
 from contextlib import contextmanager
@@ -17,10 +16,46 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import GatelyError
-from . import gitscope
+from . import gitscope, system
 
-LOCK_TIMEOUT = 30.0
+LOCK_TIMEOUT = 1020.0  # longer than a window that waits for the owner (900 s, plus the app's grace)
+LOCK_SAY = 1.0  # after this long, say why the command waits
 RUN_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+
+
+class Damaged(GatelyError):
+    """A run whose files gately cannot read. Only `gately abort <id>` works on it."""
+
+
+def damaged(run_id, why):
+    return Damaged(f"run {run_id} is damaged: {why}. gately cannot use it. The owner can close it with "
+                   f"`gately abort {run_id}`")
+
+
+def read_state(path):
+    """A run's state.json, or Damaged when it cannot be read or is not in gately's shape."""
+    path = Path(path)
+    try:
+        state = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError):
+        raise damaged(path.parent.name, "its state.json cannot be read") from None
+    if not (isinstance(state, dict) and isinstance(state.get("workflow"), dict)
+            and isinstance(state["workflow"].get("steps"), list) and isinstance(state.get("steps"), dict)
+            and type(state.get("index")) is int and isinstance(state.get("status"), str)):
+        raise damaged(path.parent.name, "its state.json is not in gately's shape")
+    return state
+
+
+def missing(project, run_id):
+    """No such run here: say which folder it works in when it is in another project."""
+    where = ""
+    for path in (home() / "projects").glob(f"*/runs/{run_id}/state.json"):
+        try:
+            where = f" It works in {read_state(path)['worktree']}: run gately from that folder."
+        except (GatelyError, KeyError):
+            continue
+        break
+    return GatelyError(f"no run {run_id} in this project ({project.root}).{where}")
 
 
 def now():
@@ -54,7 +89,14 @@ def atomic_write(path, data):
             stream.write(data)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(tmp, path)
+        for attempt in range(20):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:  # Windows: another gately process is reading the file right now
+                if attempt == 19:
+                    raise
+                time.sleep(0.05)
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
@@ -64,22 +106,24 @@ def atomic_write(path, data):
 def locked(directory, timeout=LOCK_TIMEOUT):
     directory.mkdir(parents=True, exist_ok=True)
     with open(directory / ".lock", "a+") as stream:
-        deadline = time.monotonic() + timeout
-        while True:
-            try:
-                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except OSError as error:
-                if error.errno not in (errno.EAGAIN, errno.EACCES):
-                    raise
-                if time.monotonic() > deadline:
-                    raise GatelyError(f"another gately command has held this run for {timeout:.0f} s; "
-                                    "if no gately command is running, a stuck process holds it")
-                time.sleep(0.2)
+        started = time.monotonic()
+        said = False
+        while not system.try_lock(stream):
+            waited = time.monotonic() - started
+            if waited > timeout:
+                raise GatelyError(f"another gately command has used this for {waited / 60:.0f} minutes and still has "
+                                  "not finished. If no gately window or command is open, quit the stuck one (or "
+                                  "restart the computer) and try again")
+            if waited > LOCK_SAY and not said:
+                said = True
+                sys.stderr.write("gately: another gately command is using this right now (a window that waits for the "
+                                 "owner, or a check). Waiting for it to finish...\n")
+                sys.stderr.flush()
+            time.sleep(0.2)
         try:
             yield
         finally:
-            fcntl.flock(stream, fcntl.LOCK_UN)
+            system.unlock(stream)
 
 
 class Project:
@@ -150,8 +194,8 @@ class Run:
         """Read the state. Events logged by a command that was interrupted before it saved the state are not part
         of the run: with repair (under the run lock) they are cut from the log, otherwise they are ignored."""
         if not self.exists():
-            raise GatelyError(f"no run {self.id} in project {self.project.name}")
-        self.state = json.loads(self.state_path.read_text(encoding="utf-8"))
+            raise missing(self.project, self.id)
+        self.state = read_state(self.state_path)
         self.pending = []
         disk = self._disk_events()
         head = self.state.get("events_head")
@@ -165,7 +209,7 @@ class Run:
             if repair:
                 atomic_write(self.events_path, "".join(canonical(e) + "\n" for e in disk[:keep]))
             return self.state
-        raise GatelyError("the run's state and its event log disagree; run `gately check` to see what changed")
+        raise damaged(self.id, "its state and its event log disagree (run `gately check` to see what changed)")
 
     def save(self):
         if self.pending:
@@ -192,7 +236,13 @@ class Run:
     def _disk_events(self):
         if not self.events_path.exists():
             return []
-        return [json.loads(line) for line in self.events_path.read_text(encoding="utf-8").splitlines() if line]
+        try:
+            events = [json.loads(line) for line in self.events_path.read_text(encoding="utf-8").splitlines() if line]
+        except (OSError, ValueError, RecursionError):
+            raise damaged(self.id, "its events.jsonl cannot be read") from None
+        if not all(isinstance(e, dict) for e in events):
+            raise damaged(self.id, "its events.jsonl is not in gately's shape")
+        return events
 
     def events(self):
         committed = getattr(self, "_committed", None)

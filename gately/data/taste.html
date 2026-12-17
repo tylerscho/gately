@@ -6,47 +6,57 @@
 <title>Your taste</title>
 <style>
 /*FONTS*/
-:root{--bg:#F1F1EE;--ink:#1B1D21;--muted:#6E7079;--soft:#4A4D55;--card:#fff;--line:#E4E4E0;--hair:#ECECE8;--green:#2F8F5B;--amber:#E9B949;--focus:#7FA6F0}
+:root{--paper:#F1F1EE;--white:#FFFFFF;--ink:#1B1D21;--ink-hover:#000000;--soft:#4A4D55;--muted:#6E7079;--line:rgba(27,29,33,.1);--hover:#E6E6E1;--caught:#B0442C;--focus:#4F7BD9;--ease:cubic-bezier(.2,.7,.2,1);--out:cubic-bezier(.16,1,.3,1);--font-ui:'gately-ui',-apple-system,'Helvetica Neue',sans-serif}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 'gately-ui',-apple-system,'Helvetica Neue',sans-serif;-webkit-font-smoothing:antialiased}
-main{max-width:720px;margin:0 auto;padding:28px 20px 72px}
-.brand{font-weight:600;font-size:15px}
-h1{font-size:30px;line-height:1.2;font-weight:600;letter-spacing:-.02em;margin:18px 0 8px}
-.lead{font-size:17px;color:var(--soft);margin:0 0 26px;max-width:52ch}
-h2{font-size:17px;font-weight:600;margin:30px 0 4px}
-.sub{font-size:14px;color:var(--muted);margin:0 0 12px}
-.box{background:var(--card);border:1px solid var(--line);border-radius:16px}
-.row{display:flex;align-items:center;gap:12px;padding:12px 16px;border-top:1px solid var(--hair)}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 var(--font-ui);-webkit-font-smoothing:antialiased}
+b,strong{font-weight:600}
+main{max-width:624px;margin:0 auto;padding:24px 32px 72px}
+.brand{display:flex;align-items:center;gap:8px;height:40px;font-weight:600;font-size:16px}
+.mark{display:block;flex:none}
+h1{font-size:28px;line-height:1.2;font-weight:600;letter-spacing:-.02em;margin:16px 0 8px}
+.lead{font-size:16px;color:var(--soft);margin:0 0 24px;max-width:52ch}
+h2{font-size:17px;line-height:1.4;font-weight:600;margin:32px 0 4px}
+.sub{font-size:14px;color:var(--soft);margin:0 0 12px}
+.box{background:var(--white);border:1px solid var(--line);border-radius:14px}
+.row{display:flex;align-items:center;gap:12px;padding:12px 16px;border-top:1px solid var(--line)}
 .row:first-child{border-top:0}
 .row .t{flex:1;min-width:0;overflow-wrap:anywhere}
-.row .t small{display:block;font-size:13px;color:var(--muted)}
-.x{background:none;border:0;color:var(--muted);font:inherit;font-size:14px;text-decoration:underline;cursor:pointer;padding:8px 4px;flex:none}
-.empty{padding:14px 16px;color:var(--muted);font-size:14px}
-.add{display:flex;gap:8px;padding:12px 16px;border-top:1px solid var(--hair)}
-.add input{flex:1;min-width:0;font:inherit;font-size:15px;border:1px solid var(--line);border-radius:10px;padding:10px 12px;background:#fff;color:var(--ink)}
-button.go{min-height:44px;padding:0 18px;border:0;border-radius:12px;background:var(--ink);color:#fff;font:inherit;font-size:15px;font-weight:600;cursor:pointer;white-space:nowrap;flex:none}
-button.quiet{min-height:44px;padding:0 16px;border:1px solid var(--line);border-radius:12px;background:#fff;color:var(--ink);font:inherit;font-size:14px;font-weight:500;cursor:pointer;white-space:nowrap}
-.preset{padding:16px 18px}
+.row .t small{display:block;font-size:14px;color:var(--muted)}
+.x{background:none;border:0;color:var(--muted);font:inherit;font-size:14px;text-decoration:underline;text-underline-offset:4px;cursor:pointer;padding:8px 4px;flex:none;transition:color .15s var(--ease)}
+.x:hover{color:var(--ink)}
+.empty{padding:16px;color:var(--muted);font-size:14px}
+.add{display:flex;gap:8px;padding:12px 16px;border-top:1px solid var(--line)}
+.add input{flex:1;min-width:0;min-height:44px;font:inherit;font-size:15px;border:1px solid var(--line);border-radius:10px;padding:0 12px;background:var(--white);color:var(--ink)}
+.add input::placeholder{color:var(--muted)}
+button.go{min-height:44px;padding:0 20px;border:0;border-radius:12px;background:var(--ink);color:var(--white);font:inherit;font-size:15px;font-weight:500;cursor:pointer;white-space:nowrap;flex:none;transition:background-color .15s var(--ease),transform .35s var(--out)}
+button.go:hover{background:var(--ink-hover)}
+button.quiet{min-height:44px;padding:0 16px;border:0;border-radius:12px;background:var(--paper);color:var(--ink);font:inherit;font-size:14px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color .15s var(--ease),transform .35s var(--out)}
+button.quiet:hover{background:var(--hover)}
+button.go:active,button.quiet:active{transform:scale(.97)}
+.preset{padding:16px 20px}
 .preset b{font-size:17px}
 .preset p{margin:4px 0 12px;color:var(--soft)}
-.warn{margin-top:12px;padding:12px 14px;border-radius:12px;background:#FFF6DC;color:#5C4400;font-size:14px}
+.warn{margin-top:12px;padding:12px 16px;border-radius:12px;background:var(--paper);font-size:14px}
 .warn[hidden]{display:none}
-.warn .acts{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
-.seg{display:inline-flex;gap:4px;flex:none}
-.seg button{min-height:36px;padding:0 12px;border:1px solid var(--line);border-radius:9px;background:#fff;font:inherit;font-size:13px;font-weight:500;color:#33363D;cursor:pointer}
-.seg button[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:#fff}
-.seg button.lv-off[aria-pressed="true"]{background:#EFEFEB;border-color:#D9D9D3;color:var(--ink)}
-.prop{display:flex;gap:6px;flex:none}
-button:focus-visible,input:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
-.lost{margin:12px 0 0;padding:12px 16px;border-radius:12px;background:#FDECEA;color:#8A1F17;font-size:15px}
+.warn .acts{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.warn button.quiet{background:var(--white)}
+.warn button.quiet:hover{background:var(--hover)}
+.seg{display:inline-flex;gap:4px;flex:none;padding:4px;border-radius:12px;background:var(--paper)}
+.seg button{min-height:36px;padding:0 12px;border:0;border-radius:8px;background:none;font:inherit;font-size:14px;font-weight:500;color:var(--soft);cursor:pointer;transition:background-color .15s var(--ease),color .15s var(--ease)}
+.seg button:hover{color:var(--ink)}
+.seg button[aria-pressed="true"]{background:var(--white);color:var(--ink);box-shadow:0 0 0 1px var(--line),0 1px 2px rgba(27,29,33,.08)}
+.prop{display:flex;gap:8px;flex:none}
+:focus-visible{outline:2px solid var(--focus);outline-offset:3px}
+.lost{margin:12px 0 0;padding:12px 16px;border-radius:12px;background:var(--white);border:1px solid var(--line);color:var(--caught)}
 .lost[hidden],.err[hidden]{display:none}
-.err{margin:10px 0 0;color:#B3261E;font-size:14px}
-@media (max-width:560px){h1{font-size:25px}.row.rule{flex-wrap:wrap}.row.rule .seg{width:100%}.row.rule .seg button{flex:1}}
+.err{margin:12px 0 0;color:var(--caught);font-size:14px}
+@media (max-width:560px){main{padding:20px 20px 56px}h1{font-size:24px}.row.rule{flex-wrap:wrap}.row.rule .seg{width:100%}.row.rule .seg button{flex:1}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
 <body>
 <main>
-  <span class="brand">gately</span>
+  <span class="brand"><svg class="mark" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="currentColor" transform="translate(3 4.82) scale(.032847) translate(-238 -300)" d="M238 318Q512 366 786 318L770 404Q512 446 254 404ZM330 300h84v437h-84zM610 300h84v437h-84z"/></svg>gately</span>
   <div class="lost" id="lost" role="alert" hidden>This page lost its link to gately. Ask your AI to open your taste again.</div>
   <h1>Your taste</h1>
   <p class="lead">What your designs should avoid, what you like, and how strict gately's design check is. It guides every design. Each project still gets a look of its own.</p>
@@ -56,7 +66,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--focus);outline-
   <div class="box preset" id="preset"></div>
 
   <h2>Reads as AI-made to me</h2>
-  <p class="sub">Things your AI should avoid because they look machine-made to you.</p>
+  <p class="sub">gately starts you with this list. Your AI avoids these things. Remove any you do not want, and add your own.</p>
   <div class="box" id="verdicts"></div>
 
   <h2>What I like</h2>
@@ -77,7 +87,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--focus);outline-
   </div>
 
   <h2>How strict the design check is</h2>
-  <p class="sub">Fail stops the work until it is fixed. Warn only tells you. Off ignores it.</p>
+  <p class="sub">Fail stops your AI's work until the problem is fixed. Warn only tells you. Off ignores it.</p>
   <div class="box" id="rules"></div>
 </main>
 <script>
@@ -89,7 +99,7 @@ function lost(){$('#lost').hidden=false}
 function load(){return fetch('taste/state').then(function(r){if(!r.ok)throw r;return r.json()}).then(function(j){T=j;$('#lost').hidden=true;paint()},function(){lost()})}
 function send(body){$('#err').hidden=true;return fetch('taste',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}).then(function(r){return r.json().then(function(j){if(!r.ok){$('#err').textContent=j.error||'That did not work.';$('#err').hidden=false;return}T=j;paint()})},function(){lost()})}
 function strip(t){return String(t).replace(/\s*\(\d{4}-\d\d-\d\d[^)]*\)\s*$/,'')}
-function list(items,remove,label){if(!items.length)return '<div class="empty">Nothing yet.</div>';return items.map(function(text,i){return '<div class="row"><span class="t">'+esc(text)+'</span><button class="x" type="button" data-remove="'+remove+'" data-i="'+i+'" aria-label="Remove '+esc(label)+'">Remove</button></div>'}).join('')}
+function list(items,remove,label){if(!items.length)return '<div class="empty">Nothing yet</div>';return items.map(function(text,i){return '<div class="row"><span class="t">'+esc(text)+'</span><button class="x" type="button" data-remove="'+remove+'" data-i="'+i+'" aria-label="Remove '+esc(label)+'">Remove</button></div>'}).join('')}
 function adder(id,placeholder){return '<div class="add"><input type="text" id="'+id+'" maxlength="300" placeholder="'+esc(placeholder)+'" aria-label="'+esc(placeholder)+'"><button class="go" type="button" data-adder="'+id+'">Add</button></div>'}
 function paint(){if(!T)return;var s=T.settings,p=T.presets[s.preset]||{name:s.preset,about:''};
  var others=Object.keys(T.presets).filter(function(k){return k!==s.preset});

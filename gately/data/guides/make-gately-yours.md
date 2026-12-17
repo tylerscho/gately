@@ -1,7 +1,7 @@
 # Make gately yours
 
 gately works well without any settings. If you like to tinker, everything here can be changed. Ask your AI to make
-the change, or run the command yourself.
+the change. The commands below are for the Terminal, if you like to run them yourself.
 
 ## Your taste
 

@@ -11,7 +11,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from . import notes, taste
-from .store import atomic_write, home
+from . import GatelyError
+from .store import atomic_write, home, read_state
 from .workflows import DATA
 
 E = html.escape
@@ -66,12 +67,9 @@ def _fonts():
     out = []
     folder = DATA / "fonts"
     for weight in (400, 500, 600):
-        data = base64.b64encode((folder / f"poppins-{weight}-latin.woff2").read_bytes()).decode()
-        out.append(f"@font-face{{font-family:Poppins;font-weight:{weight};font-display:swap;"
+        data = base64.b64encode((folder / f"manrope-{weight}-latin.woff2").read_bytes()).decode()
+        out.append(f"@font-face{{font-family:'gately-ui';font-weight:{weight};font-display:swap;"
                    f"src:url(data:font/woff2;base64,{data}) format('woff2')}}")
-    data = base64.b64encode((folder / "archivo-wdth-wght-latin.woff2").read_bytes()).decode()
-    out.append("@font-face{font-family:Archivo;font-weight:100 900;font-stretch:62% 125%;font-display:swap;"
-               f"src:url(data:font/woff2;base64,{data}) format('woff2')}}")
     return "".join(out)
 
 
@@ -81,23 +79,23 @@ CSS = """
 @media (prefers-color-scheme:dark){:root{--bg:#0B1322;--card:#131D31;--ink:#EEF2FA;--muted:#A9B4C8;--line:#22304A;--accent:#6A9BEF;--accent-soft:#1A2B4C;
 --gold:#FFC93C;--gold-soft:#3A2F12;--ok:#6FCF97;--ok-soft:#163626;--bad:#F2867D;--bad-soft:#3D1F1D;--shadow:0 1px 2px rgba(0,0,0,.3),0 8px 24px rgba(0,0,0,.25)}}
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 Poppins,-apple-system,"Helvetica Neue",Arial,sans-serif;font-variant-numeric:tabular-nums}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 'gately-ui',-apple-system,"Helvetica Neue",Arial,sans-serif;font-variant-numeric:tabular-nums}
 main{max-width:1120px;margin:0 auto;padding:28px 16px 72px}
-h1,h2,h3,.num{font-family:Archivo,Poppins,sans-serif;letter-spacing:-.01em}
-h2{font-size:20px;font-weight:650;margin:40px 0 4px}h2+.lead{margin-top:0}
+h1,h2,h3,.num{font-family:'gately-ui',sans-serif}h1,.num{letter-spacing:-.01em}
+h2{font-size:20px;font-weight:600;margin:40px 0 4px}h2+.lead{margin-top:0}
 .lead{color:var(--muted);margin:4px 0 16px;max-width:680px}
 .i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
 header{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .mark{width:44px;height:44px;border-radius:14px;background:var(--accent);color:#fff;display:grid;place-items:center;box-shadow:inset 0 -3px 0 rgba(0,0,0,.22)}
 .mark .i{width:26px;height:26px}
-header h1{font-size:28px;font-weight:700;margin:0;line-height:1.1}header p{margin:2px 0 0;color:var(--muted)}
+header h1{font-size:28px;font-weight:600;margin:0;line-height:1.1}header p{margin:2px 0 0;color:var(--muted)}
 .live{margin-left:auto;display:flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}
 .live b{width:8px;height:8px;border-radius:50%;background:var(--ok);box-shadow:0 0 0 4px var(--ok-soft)}
 .live.off b{background:var(--muted);box-shadow:none}
 .card{background:var(--card);border-radius:16px;box-shadow:var(--shadow)}
 .now{padding:20px;margin-bottom:14px}
 .now-top{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap}
-.now h3{font-size:20px;font-weight:650;margin:0;flex:1 1 360px;line-height:1.3}
+.now h3{font-size:20px;font-weight:600;margin:0;flex:1 1 360px;line-height:1.3}
 .meta{color:var(--muted);font-size:13px}
 .chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;padding:5px 10px;border-radius:999px;white-space:nowrap}
 .chip .i{width:15px;height:15px}
@@ -119,7 +117,7 @@ header h1{font-size:28px;font-weight:700;margin:0;line-height:1.1}header p{margi
 .next.you{background:var(--gold-soft)}.next.bad{background:var(--bad-soft)}
 .next p{margin:0;flex:1 1 300px;font-weight:500}
 .cmd{display:inline-flex;align-items:center;gap:10px;background:var(--card);border-radius:12px;padding:8px 8px 8px 14px;font-size:14px;font-weight:500;box-shadow:inset 0 -2px 0 var(--line)}
-.copy{border:0;background:var(--accent);color:#fff;border-radius:10px;height:34px;padding:0 12px;display:inline-flex;align-items:center;gap:6px;font:600 13px Poppins,sans-serif;cursor:pointer;box-shadow:inset 0 -3px 0 rgba(0,0,0,.22)}
+.copy{border:0;background:var(--accent);color:#fff;border-radius:10px;height:34px;padding:0 12px;display:inline-flex;align-items:center;gap:6px;font:600 13px 'gately-ui',sans-serif;cursor:pointer;box-shadow:inset 0 -3px 0 rgba(0,0,0,.22)}
 .copy:active{transform:translateY(2px);box-shadow:inset 0 -1px 0 rgba(0,0,0,.22)}.copy:focus-visible{outline:3px solid var(--accent-soft);outline-offset:2px}
 .copy .i{width:16px;height:16px}
 .feed{list-style:none;margin:16px 0 0;padding:0;display:grid;gap:6px}
@@ -129,7 +127,7 @@ header h1{font-size:28px;font-weight:700;margin:0;line-height:1.1}header p{margi
 .tiles{display:grid;grid-template-columns:repeat(3,1fr);grid-auto-rows:1fr;gap:14px}
 .tile{padding:18px;display:flex;flex-direction:column;gap:6px}
 .tile .top{display:flex;align-items:center;justify-content:space-between}
-.tile .num{font-size:34px;font-weight:700;line-height:1}.tile .num.zero{color:var(--muted)}
+.tile .num{font-size:34px;font-weight:600;line-height:1}.tile .num.zero{color:var(--muted)}
 .tile .ic{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;background:var(--accent-soft);color:var(--accent)}
 .tile b{font-weight:600}.tile span{color:var(--muted);font-size:13px}
 .flow{display:grid;grid-template-columns:repeat(4,1fr);grid-auto-rows:1fr;gap:14px}
@@ -140,7 +138,7 @@ header h1{font-size:28px;font-weight:700;margin:0;line-height:1.1}header p{margi
 .who{display:flex;gap:16px;flex-wrap:wrap;margin:0 0 16px;font-size:14px;color:var(--muted)}
 .who span{display:inline-flex;align-items:center;gap:8px}
 .taste{display:grid;grid-template-columns:repeat(3,1fr);grid-auto-rows:1fr;gap:14px}
-.taste .card{padding:16px}.taste h3{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:650;margin:0 0 8px}
+.taste .card{padding:16px}.taste h3{display:flex;align-items:center;gap:8px;font-size:15px;font-weight:600;margin:0 0 8px}
 .taste ul{margin:0;padding-left:18px;font-size:14px}.taste li{margin:3px 0}.taste .meta{margin:0}
 .pending{margin-top:14px;padding:14px 16px}
 details.run{margin-bottom:10px}
@@ -239,14 +237,17 @@ def _jsonl(path):
     return out
 
 
-def collect():
+def collect(damaged=None):
+    """Every readable run, newest first. damaged: a list that gets (project name, run id) of each run gately cannot read."""
     runs = []
     projects = home() / "projects"
     if projects.is_dir():
         for state_path in projects.glob("*/runs/*/state.json"):
             try:
-                state = json.loads(state_path.read_text(encoding="utf-8"))
-            except ValueError:
+                state = read_state(state_path)
+            except GatelyError:
+                if damaged is not None:
+                    damaged.append((state_path.parent.parent.parent.name, state_path.parent.name))
                 continue
             folder = state_path.parent
             state["_dir"] = str(folder)
@@ -296,7 +297,7 @@ def _sentence(event, steps):
     if a == "escalate":
         return "Escalated from small to standard.", ""
     if a == "abort":
-        return "You aborted the run.", "y"
+        return (f"Closed: {event['reason']}." if event.get("reason") else "You aborted the run."), "y"
     if a == "delivered":
         return "Delivered.", ""
     if a == "delivery-blocked":
@@ -339,7 +340,11 @@ def _unique_catches(catches):
 
 
 def _feed(state, limit=6):
-    items = list(state["_events"]) + [{**c, "action": "catch"} for c in _unique_catches(state["_catches"])]
+    events = state["_events"]
+    # a step skipped as soon as it was entered (the look is already saved) did not happen: show only the skip
+    events = [e for i, e in enumerate(events) if not (e.get("action") == "enter" and i + 1 < len(events) and
+              events[i + 1].get("action") == "skip" and events[i + 1].get("step") == e.get("step"))]
+    items = list(events) + [{**c, "action": "catch"} for c in _unique_catches(state["_catches"])]
     items.sort(key=lambda e: e.get("at") or "")
     items = items[-limit:][::-1]
     steps = state["workflow"]["steps"]
@@ -509,6 +514,8 @@ def _run_detail(r, embed):
             links.append(f"<a href='{E((folder / 'artifacts' / rep).as_uri())}'>{E(s['id'])} report</a>")
     for page in sorted((folder / "artifacts").glob("review-*.html")):
         links.append(f"<a href='{E(page.as_uri())}'>Click-to-comment page ({E(page.stem[7:])})</a>")
+    for page in sorted((folder / "artifacts").glob("notes-only-*.html")):  # what gately review makes
+        links.append(f"<a href='{E(page.as_uri())}'>Page for your notes ({E(page.stem[11:])})</a>")
     if links:
         out.append("<div class='links'>" + "".join(links) + "</div>")
     out.append("<h3 style='font-size:15px;margin:14px 0 0'>History</h3>" + _feed(r, limit=40))

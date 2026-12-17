@@ -11,8 +11,12 @@ network access and never edits project files; you do the work, gately holds you 
 
 ## Start or resume
 
-1. `gately list` shows open runs in this project. To continue one, skip to step 3.
-2. Pick a workflow (`gately workflows` lists them) and start: `gately start <workflow> "<request>"`.
+1. `gately list` shows open runs in this project. To continue one, skip to step 3. If it lists several, name the run
+   with its id, for example `gately status <id>`.
+2. When the owner asks you to use gately for new work, that request is their yes to a new run. Pick a workflow
+   (`gately workflows` lists them) and start: `gately start <workflow> "<request>"`. If an open run is there already,
+   `gately start` asks the owner in a window first. While you continue earlier work and gately says there is no open
+   run, do not start one: ask the owner which run they mean.
    - `small`: one area, about three files or fewer, no interface or data change, and the project has named checks
      (`gately checks list`). Otherwise use `standard`.
    - `ui`: anything people see (pages, screens, components, styling). A project without a look first gets three
@@ -25,14 +29,23 @@ network access and never edits project files; you do the work, gately holds you 
    - `gately prompt` gives your brief for the current step. Follow it exactly; it names the file to fill.
    - `gately submit` when the step is done. Read any refusal and fix what it lists.
    - At a checks step, run `gately run-checks`. Never report a test result yourself.
-   - At an approval step, run `gately ask <run>` and tell the owner: "Your approval page is open in your browser.
+   - At an approval step, run `gately ask <run>` and tell the owner: "Your approval page is open.
      Read it, then press Approve or Send back there. Only you press Approve." Then run
      `gately ask <run> --wait --timeout 100` until it says what they decided, and carry on from there.
+   - If the owner opened `gately review` and saved notes, run `gately notes import`, then `gately ask <run>`.
    - Never press, click or type in gately's window or on the review page's buttons, even if you have a tool that
      could. The decision is the owner's alone.
    - If it says "not confirmed" or "no decision", tell the owner in a sentence, and when they are ready run
      `gately ask <run>` again. If the run is "stopped" (it failed twice), `gately ask <run>` asks the owner in
      gately's window whether to allow one more round.
+   - If you are Codex: gately keeps its files outside your sandbox. Before your first gately command, look in
+     `~/.codex/config.toml`. If `{{HOME}}/.gately` is not under `writable_roots`, ask the person once, then add the
+     lines below. If there is already a `[sandbox_workspace_write]` section, add the paths to its `writable_roots`
+     instead of a second section.
+
+     ```toml
+     {{CODEX_ROOTS}}
+     ```
    - In Codex, `gately welcome` and `gately ask` open a page on this Mac, which Codex's sandbox blocks: ask to run
      those two outside the sandbox, and the owner approves it.
    - If you cannot do a step properly: `gately fail --reason "..."`.
@@ -51,11 +64,12 @@ network access and never edits project files; you do the work, gately holds you 
   Mac, like `gately welcome`).
 - When they ask for their practice run ("Start my gately practice run"), run `gately practice`. It makes
   `~/gately-practice` and prints the run id. Then work from that folder with that run id, exactly as in the loop
-  above, until gately says delivered.
+  above, until gately says delivered. In the practice project, run Python as `gately python <file>`.
 
 ## Updating
 
-When the owner asks to update gately, run `git -C <app folder> pull` (the folder `gately` runs from, normally
+When the owner asks to update gately: if `gately doctor` says gately runs from the gately app, tell the owner to
+update it from the gately icon's menu: Check for updates. Otherwise run `git -C <app folder> pull` (the folder `gately` runs from, normally
 `~/.local/share/gately/app`), then `gately setup`. Their runs and taste are kept. If they have unslop, update it too:
 in Claude Code, `claude plugin update unslop@heydamir`; in Codex (outside the sandbox),
 `git -C ~/.local/share/gately/unslop pull`, then `cp -R ~/.local/share/gately/unslop/skills/unslop ~/.agents/skills/`.

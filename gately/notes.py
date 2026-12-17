@@ -7,6 +7,7 @@ import base64
 import hashlib
 import html
 import json
+import time
 import re
 from datetime import datetime
 from pathlib import Path
@@ -24,15 +25,15 @@ KINDS = ("like", "dislike", "change")
 def _font_css():
     out = []
     for weight in (400, 500, 600):
-        data = base64.b64encode((DATA / "fonts" / f"poppins-{weight}-latin.woff2").read_bytes()).decode()
-        out.append(f"@font-face{{font-family:'gately-poppins';font-weight:{weight};font-display:swap;"
+        data = base64.b64encode((DATA / "fonts" / f"manrope-{weight}-latin.woff2").read_bytes()).decode()
+        out.append(f"@font-face{{font-family:'gately-ui';font-weight:{weight};font-display:swap;"
                    f"src:url(data:font/woff2;base64,{data}) format('woff2')}}")
     return "".join(out)
 
 
 OVERLAY_CSS = """
 :host{all:initial}
-*{box-sizing:border-box;font-family:'gately-poppins',-apple-system,'Helvetica Neue',sans-serif}
+*{box-sizing:border-box;font-family:'gately-ui',-apple-system,'Helvetica Neue',sans-serif}
 .bar{position:fixed;right:16px;bottom:16px;width:300px;max-height:70vh;display:flex;flex-direction:column;background:#0B1322;color:#EEF2FA;border-radius:16px;box-shadow:0 12px 32px rgba(5,10,20,.35),inset 0 1px 0 rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);z-index:2147483646;overflow:hidden}
 .head{padding:14px 16px 10px;display:flex;align-items:center;gap:10px}
 .head b{font-weight:600;font-size:15px;flex:1}
@@ -167,7 +168,7 @@ def build_screens_page(run, step_id, groups, summary=None):
     page = ("<!doctype html><html lang='en'><head><meta charset='utf-8'>"
             f"<meta http-equiv='Content-Security-Policy' content=\"{CSP}\">"
             "<meta name='viewport' content='width=device-width,initial-scale=1'><title>Review</title><style>"
-            f"{_font_css()}body{{margin:0;background:#F4F5F8;color:#1d1d1b;font:15px/1.5 'gately-poppins',sans-serif}}"
+            f"{_font_css()}body{{margin:0;background:#F4F5F8;color:#1d1d1b;font:15px/1.5 'gately-ui',sans-serif}}"
             "main{max-width:1240px;margin:0 auto;padding:28px 20px 120px}h1{font-size:22px;font-weight:600;margin:0}"
             ".sub{color:#6b6b66;margin:4px 0 20px}h2{font-size:16px;font-weight:600;margin:24px 0 10px}"
             ".grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;align-items:start}"
@@ -234,7 +235,7 @@ def import_file(run, path):
     existing = json.loads(store.read_text(encoding="utf-8")) if store.is_file() else []
     round_no = max([n.get("round", 0) for n in existing] + [0]) + 1
     for n in clean:
-        n.update(round=round_no, step=step, status="open", imported_at=now())
+        n.update(round=round_no, step=step, status="open", imported_at=now(), imported_ts=time.time())
     atomic_write(store, json.dumps(existing + clean, indent=2, ensure_ascii=False) + "\n")
     learned = []
     for n in clean:
@@ -253,15 +254,26 @@ def open_notes(run):
     return [n for n in json.loads(store.read_text(encoding="utf-8")) if n.get("status") == "open"]
 
 
-def close_open(run, why, keep_round=None):
-    """Close the open notes; notes from keep_round stay open (approved with notes: the next steps still make them)."""
+def set_aside(run, rounds):
+    """Mark the open notes of these rounds as set aside: their choice was not confirmed. They stay open, so nothing is
+    lost, but the next choice on the page (which shows them again) replaces them."""
+    store = run.dir / "notes.json"
+    data = json.loads(store.read_text(encoding="utf-8")) if store.is_file() else []
+    for n in data:
+        if n.get("status") == "open" and n.get("round") in rounds:
+            n["set_aside"] = True
+    atomic_write(store, json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+
+
+def close_open(run, why, keep_rounds=()):
+    """Close the open notes; notes from keep_rounds stay open (approved with notes: the next steps still make them)."""
     store = run.dir / "notes.json"
     if not store.is_file():
         return 0
     data = json.loads(store.read_text(encoding="utf-8"))
     count = 0
     for n in data:
-        if n.get("status") == "open" and not (keep_round is not None and n.get("round") == keep_round):
+        if n.get("status") == "open" and n.get("round") not in keep_rounds:
             n.update(status="addressed", closed_reason=why, closed_at=now())
             count += 1
     atomic_write(store, json.dumps(data, indent=2, ensure_ascii=False) + "\n")

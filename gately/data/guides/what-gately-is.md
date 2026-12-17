@@ -7,7 +7,7 @@ asks you before it changes anything, and really finishes.
 
 - **You ask.** In your AI chat, you type what you want, starting with "Use gately to".
 - **Your AI plans.** It writes down what it will deliver, which files it may change and how it will check its work.
-- **You approve.** A page opens in your browser with the plan. You read it, change anything that is wrong, and press
+- **You approve.** A page opens with the plan. You read it, change anything that is wrong, and press
    Approve. Then you confirm in a small gately window.
 - **Your AI builds it.** It may only change the files in the plan. If it changes anything else, gately says no.
 - **A second AI reviews it.** It reads the change without editing it. A serious problem goes back to be fixed.
@@ -18,7 +18,7 @@ asks you before it changes anything, and really finishes.
 ## What gately never does
 
 - It never edits your project itself. Your AI does the work.
-- It never sends anything anywhere. Everything stays on your Mac.
+- It never sends your work anywhere. Everything stays on your Mac. The app only asks GitHub once a day if there is a new version.
 - It never approves for you. Only you press Approve.
 
 ## Where to see everything
